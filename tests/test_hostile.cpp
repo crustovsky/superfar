@@ -10,6 +10,7 @@
 #include "core/apps.h"
 #include "core/dirsize.h"
 #include "core/finder.h"
+#include "core/audio.h"
 #include "core/image.h"
 #include "core/jobs/extract.h"
 #include "core/jobs/transfer.h"
@@ -152,6 +153,7 @@ private Q_SLOTS:
     void escapesInAFileAreBytes();
     void highlighterOutputIsNotTrusted();
     void fullFrameBound();
+    void audioTagsAreSomebodyElsesText();
 
 private:
     QTemporaryDir tmp_;
@@ -493,6 +495,31 @@ void HostileTest::videoProbeOutput()
     QCOMPARE(core::parseVideoInfo(R"({"streams":[{"width":16,"height":9,"avg_frame_rate":"100000/1"}]})").frameRate, 0.0);
     QCOMPARE(core::fitFrame(0, 0, 100, 100).width, 1u);
     QCOMPARE(core::fitFrame(16384, 16384, 0, 0).width, 1u);
+}
+
+void HostileTest::audioTagsAreSomebodyElsesText()
+{
+    // Tags are shown as text and nothing else (#115): one line, no
+    // control bytes, a megabyte of title cut to what a label shows,
+    // and numbers that make no sense left out.
+    QByteArray title = "ok\\u0007 \\u001b[31mred\\n\\rnext\\u0000end\\u202e";
+    QByteArray json = R"({"streams":[{"codec_name":"mp3","sample_rate":"-5","channels":1e9,"bit_rate":"nan",
+        "duration":"inf","tags":{"TITLE":")" + title + R"(","artist":7}}],
+        "format":{"duration":"1e300","tags":{"artist":")" + QByteArray(1024 * 1024, 'A') + R"("}}})";
+    const core::AudioInfo a = core::parseAudioInfo(json);
+    QVERIFY(a.valid);
+    QCOMPARE(a.sampleRate, 0);
+    QCOMPARE(a.channels, 0);
+    QCOMPARE(a.bitRate, 0);
+    QCOMPARE(a.duration, 0.0);
+    QCOMPARE(a.title, QStringLiteral("ok [31mred next end"));
+    for (const QChar c : a.title)
+        QVERIFY(c.isPrint());
+    QCOMPARE(a.artist.size(), core::kTagChars);  // the stream's was not text: the file's, cut
+    QVERIFY(a.artist.endsWith(QChar(0x2026)));
+    QVERIFY(!core::parseAudioInfo("not json").valid);
+    QVERIFY(!core::parseAudioInfo(R"({"streams":[]})").valid);
+    QVERIFY(core::parseAudioInfo(R"({"streams":[7],"format":[]})").valid);  // a stream of nothing known
 }
 
 void HostileTest::escapesInAFileAreBytes()

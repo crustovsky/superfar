@@ -2,6 +2,7 @@
 
 #include "counted.h"
 #include "archivetext.h"
+#include "audioplay.h"
 #include "core/unixattrs.h"
 #include "elidedlabel.h"
 #include "highlight.h"
@@ -47,6 +48,11 @@ bool isVideoType(const QString& contentType)
 {
     return contentType.startsWith(QLatin1String("video/"));
 }
+
+bool isAudioType(const QString& contentType)
+{
+    return contentType.startsWith(QLatin1String("audio/"));
+}
 } // namespace
 
 Preview::Preview(const Services& services, QWidget* parent)
@@ -68,6 +74,7 @@ Preview::Preview(const Services& services, QWidget* parent)
 {
     pdf_ = new PdfPages(stack_, strip_, this);
     video_ = new VideoPlayer(stack_, strip_, this);
+    audio_ = new AudioPlay(stack_, strip_, this);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -166,6 +173,7 @@ Preview::Preview(const Services& services, QWidget* parent)
     connect(pdf_, &PdfPages::note, this, &Preview::addNote);
     connect(video_, &VideoPlayer::frameReady, this, &Preview::showPicture);
     connect(video_, &VideoPlayer::note, this, &Preview::addNote);
+    connect(audio_, &AudioPlay::note, this, &Preview::addNote);
 }
 
 void Preview::show(const core::Location& item)
@@ -194,6 +202,7 @@ void Preview::clear()
     lister_->cancel();
     pdf_->cancel();
     video_->cancel();
+    audio_->cancel();
     picture_->clear();
     colours_->clear();
     textBytes_.clear();
@@ -210,6 +219,8 @@ bool Preview::step(Step step)
         pdf_->step(step);
     else if (video_->active())
         video_->step(step);
+    else if (audio_->active())
+        audio_->step(step);
     else
         return false;
     return true;
@@ -217,9 +228,12 @@ bool Preview::step(Step step)
 
 bool Preview::togglePlay()
 {
-    if (!video_->active())
+    if (video_->active())
+        video_->togglePlay();
+    else if (audio_->active())
+        audio_->togglePlay();
+    else
         return false;
-    video_->togglePlay();
     return true;
 }
 
@@ -287,6 +301,13 @@ void Preview::onDetails(const core::Details& d)
     if (isVideoType(d.contentType) && !item_.path().isEmpty()) {
         showThumbnail(d.contentType);
         video_->start(item_);
+        return;
+    }
+    if (isAudioType(d.contentType) && !item_.path().isEmpty()) {
+        // The cover art, where tumbler finds one, and what the file is
+        // as sound. It plays on the key, never by itself.
+        showThumbnail(d.contentType);
+        audio_->start(item_);
         return;
     }
     showThumbnail(d.contentType);

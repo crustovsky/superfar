@@ -31,6 +31,7 @@ qt_add_library(superfar_app STATIC
   pagestrip.cpp
   pdfpages.cpp
   videoplay.cpp
+  audioplay.cpp
   archivetext.cpp
   pane/columns.cpp
   pane/delegate.cpp

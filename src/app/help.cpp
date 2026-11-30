@@ -69,11 +69,11 @@ QString describe(keymap::Command c)
     case Command::About: return QStringLiteral("name, version and build date");
     case Command::ToggleTree: return QStringLiteral("hide or show the folder tree; hidden, it does no work");
     case Command::Pack: return QStringLiteral("pack the marked items (or the cursor) into a new archive: zip, tar.gz, tar.xz, tar.zst or 7z");
-    case Command::PreviewFirst: return QStringLiteral("previewed PDF or video: first page, or the start (the list keeps these keys otherwise)");
-    case Command::PreviewPrev: return QStringLiteral("previewed PDF or video: previous page, or back 10 seconds");
-    case Command::PreviewNext: return QStringLiteral("previewed PDF or video: next page, or forward 10 seconds");
-    case Command::PreviewLast: return QStringLiteral("previewed PDF or video: last page, or the end");
-    case Command::PreviewPlay: return QStringLiteral("previewed video: play or pause (no sound)");
+    case Command::PreviewFirst: return QStringLiteral("previewed PDF, video or audio: first page, or the start (the list keeps these keys otherwise)");
+    case Command::PreviewPrev: return QStringLiteral("previewed PDF, video or audio: previous page, or back 10 seconds");
+    case Command::PreviewNext: return QStringLiteral("previewed PDF, video or audio: next page, or forward 10 seconds");
+    case Command::PreviewLast: return QStringLiteral("previewed PDF, video or audio: last page, or the end");
+    case Command::PreviewPlay: return QStringLiteral("previewed video: play or pause (no sound); previewed audio: play, or stop and keep the place (nothing plays by itself)");
     case Command::PreviewZoom: return QStringLiteral("previewed image: fit or 100%, around the pointer when it is over the picture; there the wheel zooms up to 400% and a drag pans, and the next image of the same size keeps the zoom");
     case Command::Columns: return QStringLiteral("the pane's columns as a list: Space shows or hides one, Shift+Up and Shift+Down move it");
     case Command::Undo: return QStringLiteral("undo the last copy, move, trash, rename, new folder or file, extract, pack or attribute change; what it created goes to the trash; where there is none it asks before deleting");

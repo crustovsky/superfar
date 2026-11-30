@@ -1,6 +1,7 @@
 // Headless tests for core against a real temp directory (never a mock).
 #include "core/admin.h"
 #include "core/apps.h"
+#include "core/audio.h"
 #include "core/archive.h"
 #include "core/bookmarks.h"
 #include "core/child.h"
@@ -26,12 +27,15 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include <cmath>
+#include <csignal>
+#include <memory>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utime.h>
@@ -92,6 +96,7 @@ private Q_SLOTS:
     void archiveListing();
     void pdfPages();
     void videoFrames();
+    void audioProbeAndPlay();
     void childRuns();
     void modeKeepsSpecialBits();
     void modeStrings();
@@ -1500,6 +1505,115 @@ void CoreTest::pdfPages()
             ++dark;
     QVERIFY(dark > 100);
     QVERIFY(dark < page.rgb.size() / 3 / 10);
+}
+
+void CoreTest::audioProbeAndPlay()
+{
+    // What ffprobe says about an audio file, parsed (#115); and the
+    // player child: started by a call, killed by stop, by another play
+    // and by the destructor, and "ended" when it leaves by itself.
+    // Stand-ins on PATH: no sound is made by a test.
+    const core::AudioInfo parsed = core::parseAudioInfo(R"({"streams":[{"codec_name":"vorbis","sample_rate":"44100",
+        "channels":2,"duration":"185.5","bit_rate":"160000","tags":{"TITLE":"A Title","artist":"An Artist"}}],
+        "format":{"duration":"185.6","bit_rate":"161000","tags":{"album":"Album","track":"3/12","date":"2024-05-01"}}})");
+    QVERIFY(parsed.valid);
+    QCOMPARE(parsed.codec, QStringLiteral("vorbis"));
+    QCOMPARE(parsed.sampleRate, 44100);
+    QCOMPARE(parsed.channels, 2);
+    QCOMPARE(parsed.bitRate, 160000);
+    QCOMPARE(parsed.duration, 185.5);
+    QCOMPARE(parsed.title, QStringLiteral("A Title"));
+    QCOMPARE(parsed.artist, QStringLiteral("An Artist"));
+    QCOMPARE(parsed.album, QStringLiteral("Album"));
+    QCOMPARE(parsed.track, QStringLiteral("3/12"));
+    QCOMPARE(parsed.year, QStringLiteral("2024-05-01"));
+    // The container's numbers where the stream has none.
+    const core::AudioInfo flac = core::parseAudioInfo(R"({"streams":[{"codec_name":"flac","sample_rate":"48000","channels":1}],
+        "format":{"duration":"3.0","bit_rate":"145184"}})");
+    QCOMPARE(flac.duration, 3.0);
+    QCOMPARE(flac.bitRate, 145184);
+    QVERIFY(flac.title.isEmpty());
+
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/bin"));
+    const auto script = [&](const char* name, const QByteArray& body) {
+        QFile f(tmp.path() + "/bin/" + QLatin1String(name));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\n" + body);
+        f.close();
+        QVERIFY(f.setPermissions(QFile::Permissions(0x7755)));
+    };
+    const QByteArray calls = QFile::encodeName(tmp.path() + "/calls");
+    script("ffprobe", "echo '{\"streams\":[{\"codec_name\":\"pcm_s16le\",\"sample_rate\":\"8000\",\"channels\":1,"
+                      "\"duration\":\"60\"}],\"format\":{\"tags\":{\"title\":\"Stand-in\"}}}'\n");
+    // Says who it is and what it was asked, then plays for a long time
+    // or, when the file is called short, not at all.
+    script("ffplay", "echo \"$$ $*\" >> '" + calls + "'\ncase \"$*\" in *short*) exit 0;; *broken*) echo 'no device' >&2; exit 1;; esac\nexec sleep 30\n");
+    const QByteArray path = qgetenv("PATH");
+    qputenv("PATH", QFile::encodeName(tmp.path() + "/bin") + ':' + path);
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    const auto lastCall = [&] {
+        QFile f(QFile::decodeName(calls));
+        return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().split('\n').last() : QByteArray();
+    };
+    const auto alive = [](const QByteArray& call) { return ::kill(call.split(' ').first().toInt(), 0) == 0; };
+    const core::Location file = core::Location::fromPath(QFile::encodeName(tmp.path() + "/long.wav"));
+
+    auto player = std::make_unique<core::AudioPlayer>();
+    QSignalSpy info(player.get(), &core::AudioPlayer::infoReady);
+    QSignalSpy ended(player.get(), &core::AudioPlayer::ended);
+    QSignalSpy failed(player.get(), &core::AudioPlayer::failed);
+    player->probe(file, 7);
+    QTRY_COMPARE(info.count(), 1);
+    QCOMPARE(info.first().at(0).toULongLong(), 7u);
+    const auto got = info.first().at(1).value<core::AudioInfo>();
+    QCOMPARE(got.title, QStringLiteral("Stand-in"));
+    QCOMPARE(got.duration, 60.0);
+    QVERIFY(!QFile::exists(QFile::decodeName(calls)));  // a probe plays nothing
+    QVERIFY(!player->playing());
+
+    player->play(file, 12.5, 7);
+    QTRY_VERIFY(!lastCall().isEmpty());
+    const QByteArray first = lastCall();
+    QVERIFY2(first.contains("-nodisp") && first.contains("-autoexit") && first.contains("-ss 12.500"), first.constData());
+    QVERIFY(first.endsWith("/long.wav"));
+    QVERIFY(player->playing() && alive(first));
+    player->stop();
+    QVERIFY(!player->playing());
+    QTRY_VERIFY(!alive(first));
+
+    // Another play replaces the one before; the destructor kills the last.
+    player->play(file, 0, 7);
+    QTRY_VERIFY(lastCall() != first);
+    const QByteArray second = lastCall();
+    player->play(file, 30, 7);
+    QTRY_VERIFY(lastCall() != second);
+    const QByteArray third = lastCall();
+    QTRY_VERIFY(!alive(second));
+    QVERIFY(alive(third));
+    QCOMPARE(ended.count(), 0);  // killed is not ended
+    player.reset();
+    QTRY_VERIFY(!alive(third));
+
+    // Left by itself: ended. Left with a complaint: failed, in its words.
+    core::AudioPlayer again;
+    QSignalSpy ran(&again, &core::AudioPlayer::ended);
+    QSignalSpy broke(&again, &core::AudioPlayer::failed);
+    again.play(core::Location::fromPath(QFile::encodeName(tmp.path() + "/short.wav")), 0, 9);
+    QTRY_COMPARE(ran.count(), 1);
+    QVERIFY(!again.playing());
+    again.play(core::Location::fromPath(QFile::encodeName(tmp.path() + "/broken.wav")), 0, 9);
+    QTRY_COMPARE(broke.count(), 1);
+    QCOMPARE(broke.first().at(1).toString(), QStringLiteral("no device"));
+    // Neither tool installed: said, by name.
+    qputenv("PATH", QFile::encodeName(tmp.path() + "/nowhere"));
+    again.probe(file, 9);
+    QTRY_COMPARE(broke.count(), 2);
+    QCOMPARE(broke.last().at(1).toString(), QStringLiteral("ffprobe is not installed (package ffmpeg)"));
+    again.play(file, 0, 9);
+    QTRY_COMPARE(broke.count(), 3);
+    QCOMPARE(broke.last().at(1).toString(), QStringLiteral("ffplay is not installed (package ffmpeg)"));
+    Q_UNUSED(failed);
 }
 
 void CoreTest::videoFrames()

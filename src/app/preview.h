@@ -4,8 +4,9 @@
 // plain bytes capped at 1 MiB, a folder's count and recursive size, an
 // archive's summary and the top of its tree from bsdtar's listing, a
 // PDF's pages rendered by pdftoppm in a child, a video's frames decoded
-// by ffmpeg in a child, and for anything else type, size, dates and
-// permissions.
+// by ffmpeg in a child, an audio file's length, format and tags from
+// ffprobe (and its sound from ffplay, on the key only), and for
+// anything else type, size, dates and permissions.
 #pragma once
 
 #include "core/archive.h"
@@ -22,6 +23,7 @@
 
 struct Services;
 
+class AudioPlay;
 class Highlight;
 class ImageView;
 class PdfPages;
@@ -38,9 +40,10 @@ public:
     void show(const core::Location& item);
     void clear();
 
-    // The step keys go to paged content (a PDF with more than one page)
-    // or to a video; false when neither is shown, so the key keeps its
-    // list meaning. Play toggles a video; false otherwise.
+    // The step keys go to paged content (a PDF with more than one page),
+    // to a video or to an audio file; false when none is shown, so the
+    // key keeps its list meaning. Play toggles a video, or plays and
+    // stops an audio file; false otherwise.
     bool step(Step step);
     bool togglePlay();
     // A previewed image between fit and 100%; false when none is shown.
@@ -78,6 +81,7 @@ private:
     QString thumbUri_;  // the thumbnail awaited for the current item
     PdfPages* pdf_;
     VideoPlayer* video_;
+    AudioPlay* audio_;
     QLabel* title_;
     QLabel* info_;      // details, always above the content
     PageStrip* strip_;  // pages or transport, below the details

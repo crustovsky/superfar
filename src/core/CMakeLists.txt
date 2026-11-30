@@ -23,6 +23,7 @@ qt_add_library(superfar_core STATIC
   archive.cpp
   pages.cpp
   video.cpp
+  audio.cpp
   jobs/extract.cpp
   jobs/pack.cpp
   jobs/attributes.cpp

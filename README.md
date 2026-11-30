@@ -51,7 +51,7 @@ thumbnail; nothing else changes.
 | bsdtar (libarchive) | archives: open, extract, pack |
 | tumbler | thumbnails |
 | pdftoppm and pdfinfo (poppler) | PDF pages in the preview |
-| ffmpeg and ffprobe | video in the preview |
+| ffmpeg, ffprobe and ffplay | video and audio in the preview |
 | bat (0.25 or newer) | syntax colours in the viewer and the preview |
 | gvfs | the trash, mounts and network shares; going on as administrator (with a polkit agent running) |
 | xdg-terminal-exec or `$TERMINAL` | F4, the command line and Alt+F3 |
@@ -87,7 +87,7 @@ thumbnail; nothing else changes.
 | | What you get | Where |
 |---|---|---|
 | **Folder counts and sizes** | Item counts by default; recursive sizes and counts per tab, with partial totals while the walk runs. | Ctrl+F5, F3 on a folder |
-| **Preview** | Follows the cursor in the other pane or a third slot: images (Ctrl+0 for 100%, kept across same-sized images to compare a burst), text, PDF pages, video, an archive's summary and tree, a folder's totals. | Ctrl+F4, Ctrl+0 |
+| **Preview** | Follows the cursor in the other pane or a third slot: images (Ctrl+0 for 100%, kept across same-sized images to compare a burst), text, PDF pages, video, audio (length, format and tags; it plays on Ctrl+P, never by itself), an archive's summary and tree, a folder's totals. | Ctrl+F4, Ctrl+0, Ctrl+P |
 | **Viewer** | Any file of any size, read in windows; hex for binaries. Source and config files up to 1 MiB in syntax colours when `bat` is installed, in the theme bat is set to for dark or light. | F3, Ctrl+F9 |
 | **Thumbnails** | From tumbler over D-Bus, in taller rows, per tab. | Ctrl+F6 |
 | **Find and go** | Find in tree with the results in a tab, folder history ranked by frecency, a path or a remote URI typed in. | Alt+F7, Alt+F1, Ctrl+L |
@@ -105,7 +105,8 @@ thumbnail; nothing else changes.
 Nothing decodes media or documents inside the process: images go
 through libglycin's sandbox, PDF pages through pdftoppm and video
 frames through ffmpeg in child processes (video plays without sound),
-archives through bsdtar, thumbnails through tumbler.
+audio through ffplay in a child and only on Ctrl+P, archives through
+bsdtar, thumbnails through tumbler.
 
 ## Screenshots
 
@@ -172,7 +173,7 @@ The rest is not on the bar:
 | Ctrl+C, Ctrl+X, Ctrl+V | clipboard, shared with other file managers |
 | Ctrl+Z, Ctrl+Shift+Z | undo and redo, as on Shift+F9 and Shift+F10 |
 | Ctrl+Space | the command line: runs one command in the tab's folder in a terminal |
-| Ctrl+Home, Ctrl+PgUp, Ctrl+PgDown, Ctrl+End, Ctrl+P | page a previewed PDF or seek a video; play or pause |
+| Ctrl+Home, Ctrl+PgUp, Ctrl+PgDown, Ctrl+End, Ctrl+P | page a previewed PDF, or seek a video or an audio file; play or pause (audio: play or stop) |
 | Ctrl+0 | a previewed image at 100% or fitted; over it the wheel zooms (to 400%) and a drag pans |
 
 Several keys of the bar also answer to the chord other file managers
@@ -290,7 +291,8 @@ holds the rules the code follows.
 Non-goals: plugins, theming beyond the platform theme, an embedded
 terminal, a search index, translations before 1.0. Nothing decodes
 media or documents in the process: thumbnails come from tumbler, PDF
-pages and video frames from poppler and ffmpeg in child processes.
+pages and video frames from poppler and ffmpeg in child processes,
+and sound, for audio files only, from ffplay in one.
 
 Known limits: copies go through GIO, which writes the holes of a sparse
 file out as zeros (Nautilus and Thunar do the same). Drag and drop,

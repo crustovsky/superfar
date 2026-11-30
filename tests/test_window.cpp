@@ -47,6 +47,7 @@
 #include <QTextLayout>
 #include <QWheelEvent>
 #include <QToolButton>
+#include <csignal>
 #include <memory>
 
 #include <sys/stat.h>
@@ -136,6 +137,7 @@ private Q_SLOTS:
     void queueBehindARunningJob();
     void extractAsksLikeACopy();
     void previewZoom();
+    void audioPlaysOnTheKeyOnly();
     void syntaxColoursFromBat();
     void viewerFonts();
     void terminalInTheTabsFolder();
@@ -1099,6 +1101,73 @@ void WindowTest::previewZoom()
     window_->execute(Command::Preview);
 }
 
+void WindowTest::audioPlaysOnTheKeyOnly()
+{
+    // An audio file in the preview (#115): what it is as sound, and
+    // not a sound until Ctrl+P. The key again stops it, and so does
+    // moving the cursor or closing the preview. The stand-in ffplay
+    // (see main) writes down its pid and sleeps.
+    write(a_ + "/tone.wav", "RIFF$\0\0\0WAVEfmt ");
+    QFile::remove(g_env + "/ffplay-call");
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 4);
+    const auto cursorOn = [&](const char* name) {
+        tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf(name)), 0));
+    };
+    const auto player = [&]() -> pid_t {
+        QFile f(g_env + "/ffplay-call");
+        return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().split('\n').last().split(' ').first().toInt() : 0;
+    };
+    const auto alive = [](pid_t pid) { return pid > 0 && ::kill(pid, 0) == 0; };
+    cursorOn("tone.wav");
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(window_->findChild<Preview*>());
+    auto* preview = window_->findChild<Preview*>();
+    QTRY_VERIFY(shows(preview, QStringLiteral("Title: Stand-in")));
+    QVERIFY(shows(preview, QStringLiteral("Length: 1:00")));
+    QVERIFY(shows(preview, QStringLiteral("Sound: pcm_s16le, 8000 Hz, mono")));
+    QVERIFY(shows(preview, QStringLiteral("0:00 / 1:00")));
+    QTest::qWait(300);
+    QCOMPARE(player(), 0);  // nothing by itself
+
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(alive(player()));
+    const pid_t first = player();
+    QTRY_VERIFY(shows(preview, QStringLiteral("0:01 / 1:00")));  // the playhead moves
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(!alive(first));
+    QVERIFY(!shows(preview, QStringLiteral("0:00 / 1:00")));  // stopped where it was
+
+    // Forward 10 s while stopped starts nothing; play goes on from there.
+    window_->execute(Command::PreviewNext);
+    QTest::qWait(100);
+    QCOMPARE(player(), first);
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(player() != first && alive(player()));
+    const pid_t second = player();
+    {
+        QFile f(g_env + "/ffplay-call");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY2(f.readAll().trimmed().split('\n').last().contains("-ss 1"), "resumes past the seek");
+    }
+    // The cursor moves on: silence.
+    cursorOn("one.txt");
+    QTRY_VERIFY(!alive(second));
+    QTRY_VERIFY(shows(preview, QStringLiteral("one.txt")));
+    window_->execute(Command::PreviewPlay);  // not audio: nothing to play
+    QTest::qWait(100);
+    QCOMPARE(player(), second);
+
+    // Closing the preview: silence.
+    cursorOn("tone.wav");
+    QTRY_VERIFY(shows(preview, QStringLiteral("Title: Stand-in")));
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(player() != second && alive(player()));
+    const pid_t third = player();
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(!alive(third));
+}
+
 void WindowTest::syntaxColoursFromBat()
 {
     // The bat on PATH is the test's own: it writes down its arguments
@@ -1550,6 +1619,20 @@ int main(int argc, char** argv)
                   "printf '\\033[38;2;1;2;3m'; cat; printf '\\033[0m'\n");
         bat.close();
         bat.setPermissions(bat.permissions() | QFile::ExeOwner);
+        // Stand-ins for ffprobe and ffplay: one audio file's facts, and
+        // a player that writes down its pid and makes no sound.
+        QFile probe(g_env + "/bin/ffprobe");
+        if (!probe.open(QIODevice::WriteOnly))
+            return 1;
+        probe.write("#!/bin/sh\ncase \"$*\" in *a:0*) ;; *) exit 1;; esac\n"
+                    "echo '{\"streams\":[{\"codec_name\":\"pcm_s16le\",\"sample_rate\":\"8000\",\"channels\":1,"
+                    "\"duration\":\"60\"}],\"format\":{\"tags\":{\"title\":\"Stand-in\"}}}'\n");
+        probe.setPermissions(QFile::Permissions(0x7755));
+        QFile play(g_env + "/bin/ffplay");
+        if (!play.open(QIODevice::WriteOnly))
+            return 1;
+        play.write("#!/bin/sh\necho \"$$ $*\" >> '" + QFile::encodeName(g_env) + "/ffplay-call'\nexec sleep 30\n");
+        play.setPermissions(QFile::Permissions(0x7755));
         QFile entry(g_env + "/data/applications/zzqview.desktop");
         if (!entry.open(QIODevice::WriteOnly))
             return 1;
