@@ -271,7 +271,7 @@ void Preview::onDetails(const core::Details& d)
     details_ = detailsText(d);
     info_->setText(details_);
     if (!d.contentType.startsWith(QLatin1String("image/")))
-        picture_->resetZoom();  // a zoom carries over to the next image only
+        picture_->resetZoom();  // the zoom stays from image to image only
     if (d.isDir) {
         sizer_->request(item_.parent(), item_.basename(), generation_, true);
         return;

@@ -22,7 +22,7 @@ void ImageView::setImage(const QImage& image)
     source_ = QSize();
     scaled_ = QPixmap();
     asked_ = false;
-    carrySize_ = QSize();
+    wanted_ = 0;
     if (zoom_ != 0) {
         zoom_ = 0;
         changed();
@@ -39,12 +39,14 @@ void ImageView::setFrame(const QImage& image, const QSize& sourceSize)
     asked_ = false;
     const qreal before = zoom_;
     zoom_ = 0;
-    if (carrySize_ == sourceSize && carryZoom_ > 0) {
-        zoom_ = carryZoom_;
-        centre_ = carryCentre_;
+    // The level chosen for the image before, unless this one is so
+    // large that the level is below its fit: then it fits, and the
+    // level waits for the next.
+    if (const qreal fit = fitScale(); wanted_ > 0 && !(fit < 1 && wanted_ <= fit)) {
+        zoom_ = wanted_;
+        centre_ = QPointF(wantedAt_.x() * sourceSize.width(), wantedAt_.y() * sourceSize.height());
         clampCentre();
     }
-    carrySize_ = QSize();
     if (zoom_ != before || zoom_ != 0)
         changed();
     update();
@@ -63,9 +65,8 @@ void ImageView::setFull(const QImage& image)
 void ImageView::clear()
 {
     if (zoom_ != 0 && !source_.isEmpty()) {
-        carrySize_ = source_;
-        carryZoom_ = zoom_;
-        carryCentre_ = centre_;
+        wanted_ = zoom_;
+        wantedAt_ = QPointF(centre_.x() / source_.width(), centre_.y() / source_.height());
     }
     image_ = QImage();
     full_ = QImage();
@@ -80,7 +81,7 @@ void ImageView::clear()
 
 void ImageView::resetZoom()
 {
-    carrySize_ = QSize();
+    wanted_ = 0;
     if (zoom_ == 0)
         return;
     zoom_ = 0;

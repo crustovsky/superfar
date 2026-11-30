@@ -1012,8 +1012,8 @@ void WindowTest::extractAsksLikeACopy()
 void WindowTest::previewZoom()
 {
     // Ctrl+0 on a previewed image (#114): fit and 100%, the file's own
-    // pixels past the fitted frame, the zoom kept for the next image of
-    // the same size and dropped for anything else.
+    // pixels past the fitted frame, the zoom kept for the images that
+    // follow and dropped for anything else.
     const auto png = [&](const char* name, int w, int h, Qt::GlobalColor colour) {
         QImage image(w, h, QImage::Format_RGB32);
         image.fill(colour);
@@ -1066,9 +1066,13 @@ void WindowTest::previewZoom()
     cursorOn("p1.png");
     cursorOn("p3.png");
     QTRY_VERIFY(shown("p3.png"));
-    QCOMPARE(view->zoom(), 0.0);  // another size: fit
+    QCOMPARE(view->zoom(), 1.0);  // another size: the level stays, at the same part of the picture
+    QCOMPARE(view->centre(), QPointF(at.x() / 6000 * 3000, at.y()));
+    QTRY_VERIFY(view->hasFull());
     QTest::qWait(300);
     QCOMPARE(middle(), QColor(Qt::green));
+    window_->execute(Command::PreviewZoom);  // the key: fit
+    QCOMPARE(view->zoom(), 0.0);
 
     // The wheel zooms around the pointer, up to 400% and down to fit.
     const auto wheel = [&](int notches) {
@@ -1094,9 +1098,12 @@ void WindowTest::previewZoom()
     cursorOn("p3.png");
     QTRY_VERIFY(shown("p3.png"));
     QCOMPARE(view->zoom(), 0.0);
-    // The key again is fit.
+    // Fit chosen by the key is kept as well.
     window_->execute(Command::PreviewZoom);
     window_->execute(Command::PreviewZoom);
+    QCOMPARE(view->zoom(), 0.0);
+    cursorOn("p1.png");
+    QTRY_VERIFY(shown("p1.png"));
     QCOMPARE(view->zoom(), 0.0);
     window_->execute(Command::Preview);
 }

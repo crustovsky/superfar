@@ -6,9 +6,10 @@
 // The frame the preview decodes is about the size of the slot (rule
 // 16), so past its resolution the view asks for the file at its own
 // size (wantFull) and shows the fitted frame scaled up until that
-// arrives. Zoom and position carry over to the next image of the same
-// pixel size, so a burst is compared on one detail a key at a time;
-// anything else goes back to fit.
+// arrives. The zoom level stays for the images that follow, at the
+// same place in the picture (the same pixel when the sizes match, so a
+// burst is compared on one detail a key at a time), until the key or
+// the wheel goes back to fit, or something that is not an image comes.
 #pragma once
 
 #include <QImage>
@@ -29,7 +30,7 @@ public:
     // The file at its own size, asked for by wantFull.
     void setFull(const QImage& image);
     // The next item is coming: the pixels go, the zoom waits to see
-    // whether it is an image of the same size.
+    // whether it is an image.
     void clear();
     // Back to fit, and nothing carried over.
     void resetZoom();
@@ -75,10 +76,10 @@ private:
     qreal zoom_ = 0;
     QPointF centre_;  // in image pixels, the point at the middle of the view
     bool asked_ = false;  // wantFull went out for this image
-    // What clear() kept for the next image: applied when its size matches.
-    QSize carrySize_;
-    qreal carryZoom_ = 0;
-    QPointF carryCentre_;
+    // The zoom the user chose, kept for the images that follow, and
+    // where the view was as a fraction of the picture. 0: fit.
+    qreal wanted_ = 0;
+    QPointF wantedAt_{0.5, 0.5};
     QPointF dragFrom_;
     bool dragging_ = false;
 };
