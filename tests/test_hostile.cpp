@@ -10,6 +10,7 @@
 #include "core/apps.h"
 #include "core/dirsize.h"
 #include "core/finder.h"
+#include "core/image.h"
 #include "core/jobs/extract.h"
 #include "core/jobs/transfer.h"
 #include "core/listing.h"
@@ -150,6 +151,7 @@ private Q_SLOTS:
     void videoProbeOutput();
     void escapesInAFileAreBytes();
     void highlighterOutputIsNotTrusted();
+    void fullFrameBound();
 
 private:
     QTemporaryDir tmp_;
@@ -443,6 +445,21 @@ void HostileTest::archiveMembersStayInside()
     runJob(bad);
     QVERIFY(!bad.log().empty());
     QVERIFY(!QFile::exists(QFile::decodeName(join(base, "escape.txt"))));
+}
+
+void HostileTest::fullFrameBound()
+{
+    // The zoom decodes an image at the size its file claims (#114). A
+    // claim past the bound, or one whose bytes do not fit 32 bits, is
+    // refused before anything is allocated.
+    QVERIFY(core::fullFrameAllowed(6000, 4000));
+    QVERIFY(core::fullFrameAllowed(8192, 8192));  // the bound itself
+    QVERIFY(!core::fullFrameAllowed(8193, 8192));
+    QVERIFY(!core::fullFrameAllowed(0, 4000));
+    QVERIFY(!core::fullFrameAllowed(4000, 0));
+    QVERIFY(!core::fullFrameAllowed(65536, 65536));  // 2^32 pixels: wraps to 0 in 32 bits
+    QVERIFY(!core::fullFrameAllowed(0x40000001u, 4));  // 4 bytes a pixel wraps
+    QVERIFY(!core::fullFrameAllowed(0xFFFFFFFFu, 0xFFFFFFFFu));
 }
 
 void HostileTest::pdfToolOutput()

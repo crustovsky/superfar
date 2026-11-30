@@ -5,6 +5,7 @@
 #include "core/unixattrs.h"
 #include "elidedlabel.h"
 #include "highlight.h"
+#include "imageview.h"
 #include "jobs/format.h"
 #include "pagestrip.h"
 #include "pdfpages.h"
@@ -20,46 +21,6 @@
 #include <QPlainTextEdit>
 #include <QStackedWidget>
 #include <QVBoxLayout>
-
-// Paints an image scaled to fit, centred; the scaled copy is remade only
-// when the size changes.
-class ImageView : public QWidget {
-public:
-    using QWidget::QWidget;
-
-    void setImage(const QImage& image)
-    {
-        image_ = image;
-        scaled_ = QPixmap();
-        update();
-    }
-    void clear() { setImage(QImage()); }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        if (image_.isNull())
-            return;
-        const qreal dpr = devicePixelRatioF();
-        const QSize box = size() * dpr;
-        if (scaled_.isNull() || scaledFor_ != box) {
-            QImage shown = image_.width() > box.width() || image_.height() > box.height()
-                ? image_.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation)
-                : image_;
-            shown.setDevicePixelRatio(dpr);
-            scaled_ = QPixmap::fromImage(shown);
-            scaledFor_ = box;
-        }
-        QPainter p(this);
-        const QSizeF logical = scaled_.deviceIndependentSize();
-        p.drawPixmap(QPointF((width() - logical.width()) / 2, (height() - logical.height()) / 2), scaled_);
-    }
-
-private:
-    QImage image_;
-    QPixmap scaled_;
-    QSize scaledFor_;
-};
 
 namespace {
 constexpr quint32 kTextCap = 1024 * 1024;
@@ -91,6 +52,7 @@ bool isVideoType(const QString& contentType)
 Preview::Preview(const Services& services, QWidget* parent)
     : QWidget(parent)
     , image_(new core::ImageLoader(this))
+    , fullImage_(new core::ImageLoader(this))
     , reader_(new core::Reader(this))
     , sizer_(new core::DirSizer(services.sizes, this))
     , lister_(new core::ArchiveLister(this))
@@ -132,6 +94,20 @@ Preview::Preview(const Services& services, QWidget* parent)
     connect(image_, &core::ImageLoader::decoded, this, &Preview::showImage);
     connect(image_, &core::ImageLoader::failed, this, [this](const QString& m) {
         addNote(tr("Could not decode: %1").arg(m));
+    });
+    // A closer look than the fitted frame holds: the file at its own
+    // size, by a loader of its own so the two never cancel each other.
+    // A reply for a file since left never comes (the loader drops it).
+    connect(picture_, &ImageView::wantFull, this, [this](const QSize& size) {
+        if (core::fullFrameAllowed(static_cast<quint32>(size.width()), static_cast<quint32>(size.height())))
+            fullImage_->load(item_, static_cast<quint32>(size.width()), static_cast<quint32>(size.height()));
+    });
+    connect(fullImage_, &core::ImageLoader::decoded, this,
+            [this](const core::ImageFrame& frame) { picture_->setFull(wrap(frame)); });
+    connect(picture_, &ImageView::zoomChanged, this, [this] {
+        if (picture_->zoom() == 0)
+            fullImage_->cancel();
+        noteZoom();
     });
     connect(thumbs_, &core::Thumbnailer::ready, this, [this](const QString& uri, const QString& path) {
         if (uri != thumbUri_)
@@ -210,7 +186,9 @@ void Preview::clear()
     ++generation_;
     item_ = core::Location();
     thumbUri_.clear();
+    dimensions_.clear();
     image_->cancel();
+    fullImage_->cancel();
     reader_->close();
     sizer_->cancelAll();
     lister_->cancel();
@@ -245,6 +223,11 @@ bool Preview::togglePlay()
     return true;
 }
 
+bool Preview::toggleZoom()
+{
+    return stack_->currentWidget() == picture_ && picture_->toggleZoom();
+}
+
 void Preview::rehighlight()
 {
     colours_->highlight(textBytes_, item_.basename(), text_->palette().color(QPalette::Base).lightness() < 128);
@@ -273,6 +256,8 @@ void Preview::onDetails(const core::Details& d)
     }
     details_ = detailsText(d);
     info_->setText(details_);
+    if (!d.contentType.startsWith(QLatin1String("image/")))
+        picture_->resetZoom();  // a zoom carries over to the next image only
     if (d.isDir) {
         sizer_->request(item_.parent(), item_.basename(), generation_, true);
         return;
@@ -328,17 +313,30 @@ void Preview::addNote(const QString& text)
     info_->setText(details_ + QLatin1Char('\n') + text);
 }
 
-void Preview::showImage(const core::ImageFrame& frame)
+QImage Preview::wrap(const core::ImageFrame& frame)
 {
     // The QImage wraps a copy of the bytes it owns through the cleanup.
     auto* bytes = new QByteArray(frame.bgra);
-    const QImage image(reinterpret_cast<const uchar*>(bytes->constData()), static_cast<int>(frame.width),
-                       static_cast<int>(frame.height), static_cast<qsizetype>(frame.stride),
-                       QImage::Format_ARGB32_Premultiplied, [](void* p) { delete static_cast<QByteArray*>(p); },
-                       bytes);
-    picture_->setImage(image);
-    addNote(tr("Dimensions: %1 × %2").arg(frame.sourceWidth).arg(frame.sourceHeight));
+    return QImage(reinterpret_cast<const uchar*>(bytes->constData()), static_cast<int>(frame.width),
+                  static_cast<int>(frame.height), static_cast<qsizetype>(frame.stride),
+                  QImage::Format_ARGB32_Premultiplied, [](void* p) { delete static_cast<QByteArray*>(p); }, bytes);
+}
+
+void Preview::showImage(const core::ImageFrame& frame)
+{
+    dimensions_ = tr("Dimensions: %1 × %2").arg(frame.sourceWidth).arg(frame.sourceHeight);
+    picture_->setFrame(wrap(frame), QSize(static_cast<int>(frame.sourceWidth), static_cast<int>(frame.sourceHeight)));
+    noteZoom();
     stack_->setCurrentWidget(picture_);
+}
+
+void Preview::noteZoom()
+{
+    // The zoom is told on the details, nothing is drawn over the picture.
+    if (dimensions_.isEmpty())
+        return;
+    addNote(picture_->zoom() == 0 ? dimensions_
+                                  : tr("%1, shown at %2%").arg(dimensions_).arg(qRound(picture_->zoom() * 100)));
 }
 
 void Preview::showArchive(const std::vector<core::ArchiveEntry>& entries, const core::ArchiveDropped& dropped)

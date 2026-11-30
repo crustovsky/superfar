@@ -73,6 +73,7 @@ enum class Command {
     PreviewNext,
     PreviewLast,
     PreviewPlay,       // a previewed video: play or pause
+    PreviewZoom,       // Ctrl+0: a previewed image between fit and 100%
     Columns,           // Ctrl+F8: the pane's column list
     Undo,              // Ctrl+Z: take the last file operation back
     Redo,              // Ctrl+Shift+Z: do it again

@@ -1,5 +1,6 @@
 // The Ctrl+Q preview: follows the cursor of the active tab and shows
-// whatever fits (rule 8): an image through libglycin, a text head as
+// whatever fits (rule 8): an image through libglycin (imageview.h has
+// the zoom), a text head as
 // plain bytes capped at 1 MiB, a folder's count and recursive size, an
 // archive's summary and the top of its tree from bsdtar's listing, a
 // PDF's pages rendered by pdftoppm in a child, a video's frames decoded
@@ -42,6 +43,8 @@ public:
     // list meaning. Play toggles a video; false otherwise.
     bool step(Step step);
     bool togglePlay();
+    // A previewed image between fit and 100%; false when none is shown.
+    bool toggleZoom();
     // The text's syntax colours again: the switch was flipped, or the
     // theme changed.
     void rehighlight();
@@ -52,6 +55,8 @@ protected:
 private:
     void onDetails(const core::Details& d);
     void showImage(const core::ImageFrame& frame);
+    static QImage wrap(const core::ImageFrame& frame);
+    void noteZoom();
     void showArchive(const std::vector<core::ArchiveEntry>& entries, const core::ArchiveDropped& dropped);
     void showThumbnail(const QString& contentType);
     void showPicture(const QImage& image);
@@ -63,6 +68,8 @@ private:
     core::Location item_;
     quint64 generation_ = 0;
     core::ImageLoader* image_;
+    core::ImageLoader* fullImage_;  // the file at its own size, while zoomed
+    QString dimensions_;  // the note of the image shown
     core::Reader* reader_;
     core::DirSizer* sizer_;
     core::ArchiveLister* lister_;

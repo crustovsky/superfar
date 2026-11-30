@@ -442,6 +442,10 @@ void MainWindow::execute(keymap::Command command)
         if (preview_)
             preview_->togglePlay();
         return;
+    case Command::PreviewZoom:
+        if (!preview_ || !preview_->toggleZoom())
+            active_->showMessage(tr("No previewed image to zoom"));
+        return;
     case Command::FocusCommandLine:
         cmdline_->setFocus();
         return;

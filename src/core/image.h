@@ -22,6 +22,15 @@ struct ImageFrame {
     QByteArray bgra;  // premultiplied, stride bytes per row
 };
 
+// Whether an image of that size may be decoded whole, for a look at its
+// own pixels: both sides there, and the frame within kFullFrameBytes.
+// Larger ones stay at the fitted frame.
+constexpr quint64 kFullFrameBytes = 256ull * 1024 * 1024;  // 64 megapixels
+constexpr bool fullFrameAllowed(quint32 width, quint32 height)
+{
+    return width > 0 && height > 0 && static_cast<quint64>(width) * height <= kFullFrameBytes / 4;
+}
+
 class ImageLoader : public QObject {
     Q_OBJECT
 public:

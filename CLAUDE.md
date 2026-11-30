@@ -137,7 +137,7 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   directory in a terminal (xdg-terminal-exec, else $TERMINAL) and holds the
   window until Enter; Ctrl+Enter inserts the name; Alt+F3 that terminal there
 - Ctrl+F4 (Ctrl+Q) preview (Ctrl+Home / PgUp / PgDown / End page a PDF or
-  seek a video, Ctrl+P plays); Ctrl+C / Ctrl+X / Ctrl+V work across apps
+  seek a video, Ctrl+P plays, Ctrl+0 an image at 100%); Ctrl+C / X / V cross apps
 
 ## Config
 

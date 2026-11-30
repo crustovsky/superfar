@@ -74,6 +74,7 @@ QString describe(keymap::Command c)
     case Command::PreviewNext: return QStringLiteral("previewed PDF or video: next page, or forward 10 seconds");
     case Command::PreviewLast: return QStringLiteral("previewed PDF or video: last page, or the end");
     case Command::PreviewPlay: return QStringLiteral("previewed video: play or pause (no sound)");
+    case Command::PreviewZoom: return QStringLiteral("previewed image: fit or 100%, around the pointer when it is over the picture; there the wheel zooms up to 400% and a drag pans, and the next image of the same size keeps the zoom");
     case Command::Columns: return QStringLiteral("the pane's columns as a list: Space shows or hides one, Shift+Up and Shift+Down move it");
     case Command::Undo: return QStringLiteral("undo the last copy, move, trash, rename, new folder or file, extract, pack or attribute change; what it created goes to the trash; where there is none it asks before deleting");
     case Command::Redo: return QStringLiteral("redo what was undone");

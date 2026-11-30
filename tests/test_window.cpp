@@ -6,6 +6,7 @@
 #include "attributesedit.h"
 #include "config.h"
 #include "funcbar.h"
+#include "imageview.h"
 #include "highlight.h"
 #include "jobs/bars.h"
 #include "jobs/strip.h"
@@ -44,6 +45,7 @@
 #include <QTest>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QWheelEvent>
 #include <QToolButton>
 #include <memory>
 
@@ -133,6 +135,7 @@ private Q_SLOTS:
     void warningsSayWhatCannotBeUndone();
     void queueBehindARunningJob();
     void extractAsksLikeACopy();
+    void previewZoom();
     void syntaxColoursFromBat();
     void viewerFonts();
     void terminalInTheTabsFolder();
@@ -1002,6 +1005,98 @@ void WindowTest::extractAsksLikeACopy()
     window_->execute(Command::Undo);
     QTRY_COMPARE(read(b_ + "/one.txt"), QByteArray("old one"));
     settle();
+}
+
+void WindowTest::previewZoom()
+{
+    // Ctrl+0 on a previewed image (#114): fit and 100%, the file's own
+    // pixels past the fitted frame, the zoom kept for the next image of
+    // the same size and dropped for anything else.
+    const auto png = [&](const char* name, int w, int h, Qt::GlobalColor colour) {
+        QImage image(w, h, QImage::Format_RGB32);
+        image.fill(colour);
+        QVERIFY(image.save(a_ + QLatin1Char('/') + QLatin1String(name)));
+    };
+    png("p1.png", 6000, 4000, Qt::red);
+    png("p2.png", 6000, 4000, Qt::blue);
+    png("p3.png", 3000, 4000, Qt::green);
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 6);
+    const auto cursorOn = [&](const char* name) {
+        tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf(name)), 0));
+    };
+    cursorOn("p1.png");
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(window_->findChild<Preview*>());
+    auto* preview = window_->findChild<Preview*>();
+    auto* view = preview->findChild<ImageView*>();
+    QVERIFY(view);
+    // The frame of the file whose name is up, decoded.
+    const auto shown = [&](const char* name) {
+        return shows(preview, QLatin1String(name)) && view->zoomable() && shows(preview, QStringLiteral("Dimensions"));
+    };
+    if (!QTest::qWaitFor([&] { return shown("p1.png"); }, 5000))
+        QSKIP("needs glycin's loaders");
+    const auto middle = [&] { return view->grab().toImage().pixelColor(view->width() / 2, view->height() / 2); };
+    QCOMPARE(view->zoom(), 0.0);
+    QVERIFY(view->scale() < 1);
+    QVERIFY(!shows(preview, QStringLiteral("shown at")));
+
+    // The key: 100%, said on the details, and the file's own pixels come.
+    window_->execute(Command::PreviewZoom);
+    QCOMPARE(view->zoom(), 1.0);
+    QVERIFY(shows(preview, QStringLiteral("6000 × 4000, shown at 100%")));
+    QTRY_VERIFY(view->hasFull());
+    QCOMPARE(middle(), QColor(Qt::red));
+    QVERIFY(tab->view()->hasFocus());  // the keys stay the list's
+
+    // The next of the same size keeps zoom and place, and gets its own
+    // pixels; the reply for the one before never shows.
+    const QPointF at = view->centre();
+    cursorOn("p2.png");
+    QTRY_VERIFY(shown("p2.png"));
+    QCOMPARE(view->zoom(), 1.0);
+    QCOMPARE(view->centre(), at);
+    QTRY_VERIFY(view->hasFull());
+    QCOMPARE(middle(), QColor(Qt::blue));
+
+    // Back and away again before the full frame is here: it is dropped.
+    cursorOn("p1.png");
+    cursorOn("p3.png");
+    QTRY_VERIFY(shown("p3.png"));
+    QCOMPARE(view->zoom(), 0.0);  // another size: fit
+    QTest::qWait(300);
+    QCOMPARE(middle(), QColor(Qt::green));
+
+    // The wheel zooms around the pointer, up to 400% and down to fit.
+    const auto wheel = [&](int notches) {
+        const QPointF pos(view->width() / 4.0, view->height() / 4.0);
+        QWheelEvent event(pos, view->mapToGlobal(pos), QPoint(), QPoint(0, 120 * notches), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(view, &event);
+    };
+    wheel(1);
+    QVERIFY(view->zoom() > 0 && view->zoom() < 1);
+    wheel(40);
+    QCOMPARE(view->zoom(), ImageView::kMaxZoom);
+    QVERIFY(shows(preview, QStringLiteral("shown at 400%")));
+    wheel(-60);
+    QCOMPARE(view->zoom(), 0.0);
+
+    // Not an image: the zoom does not wait for the next one.
+    window_->execute(Command::PreviewZoom);
+    QCOMPARE(view->zoom(), 1.0);
+    cursorOn("one.txt");
+    QTRY_VERIFY(shows(preview, QStringLiteral("one.txt")) && preview->findChild<QPlainTextEdit*>()->isVisible());
+    window_->execute(Command::PreviewZoom);  // nothing to zoom
+    cursorOn("p3.png");
+    QTRY_VERIFY(shown("p3.png"));
+    QCOMPARE(view->zoom(), 0.0);
+    // The key again is fit.
+    window_->execute(Command::PreviewZoom);
+    window_->execute(Command::PreviewZoom);
+    QCOMPARE(view->zoom(), 0.0);
+    window_->execute(Command::Preview);
 }
 
 void WindowTest::syntaxColoursFromBat()
