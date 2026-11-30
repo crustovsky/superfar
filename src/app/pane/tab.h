@@ -39,6 +39,8 @@ public:
     const core::Location& archiveFile() const { return archive_; }
     int archiveDepth() const;  // folders below the archive root
     std::vector<QByteArray> archiveMembers() const;  // marked or cursor, as paths inside
+    // Entries and unpacked bytes of those members, what is below a folder included.
+    std::pair<quint64, quint64> archiveTotals(const std::vector<QByteArray>& members) const;
     QString displayPath() const;
     void reload();  // same folder again, keeping cursor, marks and scroll
     void reloadWithCursor(const QByteArray& name);

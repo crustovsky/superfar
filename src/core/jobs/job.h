@@ -152,6 +152,7 @@ protected:
     void logFail(const QString& path, const QString& message);
 
 private:
+    friend struct TransferEngine;  // the item loop copy, move and extract share
     void cancelCurrent();
 
     JobKind kind_;

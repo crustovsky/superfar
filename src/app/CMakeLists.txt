@@ -27,9 +27,11 @@ qt_add_library(superfar_app STATIC
   sgr.cpp
   highlight.cpp
   preview.cpp
+  imageview.cpp
   pagestrip.cpp
   pdfpages.cpp
   videoplay.cpp
+  audioplay.cpp
   archivetext.cpp
   pane/columns.cpp
   pane/delegate.cpp

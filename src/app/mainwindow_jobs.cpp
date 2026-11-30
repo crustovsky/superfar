@@ -24,7 +24,7 @@ void MainWindow::startTransfer(bool move)
 {
     Tab* tab = active_->activeTab();
     if (tab->isArchive()) {
-        // Out of an archive: bsdtar extracts the members into the target.
+        // Out of an archive: an extract job, which asks as a copy does.
         const std::vector<QByteArray> members = tab->archiveMembers();
         if (members.empty())
             return;
@@ -33,12 +33,14 @@ void MainWindow::startTransfer(bool move)
         const core::Location archive = tab->archiveFile();
         const int depth = tab->archiveDepth();
         const core::Location from = tab->location();
+        const auto totals = tab->archiveTotals(members);
         connect(bar, &PromptBar::accepted, this,
-                [this, bar, tab = QPointer<Tab>(tab), from, archive, members, depth](const QString& text) {
+                [this, bar, tab = QPointer<Tab>(tab), from, archive, members, depth, totals](const QString& text) {
             const core::Location target = core::Location::fromCommandLine(QFile::encodeName(text.trimmed()));
             if (!target.isValid())
                 return;
             auto* job = new core::ExtractJob(archive, members, target, depth);
+            job->setTotals(totals.first, totals.second);
             job->setSubject(counted(static_cast<qint64>(members.size()), tr("item"), tr("items")));
             job->setPlan(tr("%1 from %2 to %3").arg(job->subject(), archive.displayPath(), target.displayPath()));
             runJob(job, tab, from, target, bar->queued());

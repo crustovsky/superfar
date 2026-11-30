@@ -10,6 +10,8 @@ BIN=$(realpath "$BIN")
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME=$T/cfg XDG_STATE_HOME=$T/state
+# A scripted session makes no sound: what plays, plays to nobody.
+export SDL_AUDIODRIVER=dummy
 export QT_LOGGING_RULES='*.warning=false'
 # No desktop entries in sight: a scripted session must never open a file
 # with its default app on the developer's desktop (CI has none anyway).
@@ -97,12 +99,51 @@ if command -v pdftoppm > /dev/null && [ -d /usr/share/mime ]; then
     XDG_DATA_DIRS=$T/data
 fi
 if command -v ffmpeg > /dev/null && [ -d /usr/share/mime ]; then
-    # A clip made here; the preview plays, seeks, pauses and closes.
+    # A clip made here, with a tone; the preview plays, seeks, mutes,
+    # pauses and closes, and the sound's player goes with it.
     mkdir -p "$T/video" "$T/mime" && ln -sfn /usr/share/mime "$T/mime/mime"
-    ffmpeg -nostdin -v error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 -c:v mpeg4 "$T/video/clip.mp4"
+    ffmpeg -nostdin -v error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 \
+        -f lavfi -i sine=frequency=440:duration=3 -c:v mpeg4 -c:a aac -shortest "$T/video/clip.mp4"
     XDG_DATA_DIRS=$T/mime
-    run video "Ctrl+Q;Ctrl+PgDown;Ctrl+P;Ctrl+Home;Ctrl+P;Ctrl+End;Escape" 5000 "$T/video" "$T/b"
+    run video "Ctrl+Q;Ctrl+PgDown;Ctrl+P;Ctrl+Home;Ctrl+M;Ctrl+M;Ctrl+P;Ctrl+End;Escape" 5500 "$T/video" "$T/b"
     XDG_DATA_DIRS=$T/data
+    sleep 0.5
+    check "the video's sound went with the window" sh -c "! pgrep -f '[f]fplay .*clip.mp4' > /dev/null"
+    check "the mute was left as it was found" sh -c "! grep -q '^videoSound=false' '$XDG_STATE_HOME/superfar/state.ini'"
+fi
+if command -v bsdtar > /dev/null; then
+    # F5 inside an archive, onto a folder that has one of the members:
+    # the conflict bar asks as for a copy. Skip keeps the old file, the
+    # other member lands, and no staging folder is left; then Overwrite.
+    mkdir "$T/arc" "$T/arcsrc" "$T/out"
+    printf 'new\n' > "$T/arcsrc/two.txt"; printf 'more\n' > "$T/arcsrc/more.txt"
+    bsdtar -cf "$T/arc/t.tar" -C "$T/arcsrc" two.txt more.txt
+    printf 'old\n' > "$T/out/two.txt"
+    run extractskip "Return;Ctrl+A;F5;Return;Alt+S" 4500 "$T/arc" "$T/out"
+    check "extract asked, and Skip kept the old file" test "$(cat "$T/out/two.txt")" = old
+    check "the other member was extracted" test "$(cat "$T/out/more.txt" 2> /dev/null)" = more
+    check "no staging folder is left" sh -c "! ls -A '$T/out' | grep -q '^\.superfar-extract'"
+    run extractover "Return;Ctrl+A;F5;Return;Alt+O;Alt+O" 4500 "$T/arc" "$T/out"
+    check "Overwrite replaced it" test "$(cat "$T/out/two.txt")" = new
+fi
+if [ -d /usr/share/mime ]; then
+    # An image in the preview: 100% and back, twice over.
+    mkdir -p "$T/img" "$T/mime" && ln -sfn /usr/share/mime "$T/mime/mime"
+    cp "$(dirname "$0")/../docs/icon.png" "$T/img/" 2> /dev/null || cp "$(dirname "$0")"/../docs/screenshots/preview.png "$T/img/"
+    XDG_DATA_DIRS=$T/mime
+    run zoom "Ctrl+Q;Ctrl+0;Ctrl+0;Ctrl+0;Escape" 4000 "$T/img" "$T/b"
+    XDG_DATA_DIRS=$T/data
+fi
+if command -v ffmpeg > /dev/null && command -v ffplay > /dev/null && [ -d /usr/share/mime ]; then
+    # A tone made here, played to a driver that makes no sound: play,
+    # seek, stop, close. The player must not outlive the window.
+    mkdir -p "$T/audio" "$T/mime" && ln -sfn /usr/share/mime "$T/mime/mime"
+    ffmpeg -nostdin -v error -f lavfi -i sine=frequency=440:duration=20 "$T/audio/tone.wav"
+    XDG_DATA_DIRS=$T/mime
+    run audio "Ctrl+Q;Ctrl+P;Ctrl+PgDown;Ctrl+P;Ctrl+P" 4500 "$T/audio" "$T/b"
+    XDG_DATA_DIRS=$T/data
+    sleep 0.5
+    check "the player went with the window" sh -c "! pgrep -f '[f]fplay .*tone.wav' > /dev/null"
 fi
 
 # The column list on Ctrl+F8: Space on the first row hides Size,

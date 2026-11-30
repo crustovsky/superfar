@@ -66,6 +66,11 @@ struct ImageLoader::Call {
                                                      call->maxHeight ? out.sourceHeight / (2 * call->maxHeight) : 1u));
         out.width = std::max(1u, out.sourceWidth / factor);
         out.height = std::max(1u, out.sourceHeight / factor);
+        if (!fullFrameAllowed(out.width, out.height)) {
+            // Asked for whole and larger than it was said to be.
+            Q_EMIT call->owner->failed(QStringLiteral("frame too large"));
+            return;
+        }
         out.stride = out.width * 4;
         out.bgra.resize(static_cast<qsizetype>(out.stride) * out.height);
         auto* dst = reinterpret_cast<unsigned char*>(out.bgra.data());

@@ -21,9 +21,6 @@ protected:
     void run() override;
 
 private:
-    struct Impl;
-    friend struct Impl;
-
     std::vector<Location> sources_;
     Location dest_;
     bool move_;

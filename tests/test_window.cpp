@@ -6,6 +6,7 @@
 #include "attributesedit.h"
 #include "config.h"
 #include "funcbar.h"
+#include "imageview.h"
 #include "highlight.h"
 #include "jobs/bars.h"
 #include "jobs/strip.h"
@@ -20,6 +21,7 @@
 #include "preview.h"
 #include "tree.h"
 #include "uris.h"
+#include "videoplay.h"
 #include "viewer.h"
 
 #include <QApplication>
@@ -35,6 +37,7 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
@@ -43,7 +46,9 @@
 #include <QTest>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QWheelEvent>
 #include <QToolButton>
+#include <csignal>
 #include <memory>
 
 #include <sys/stat.h>
@@ -131,6 +136,10 @@ private Q_SLOTS:
     void undoAndRedo();
     void warningsSayWhatCannotBeUndone();
     void queueBehindARunningJob();
+    void extractAsksLikeACopy();
+    void previewZoom();
+    void audioPlaysOnTheKeyOnly();
+    void videoHasSound();
     void syntaxColoursFromBat();
     void viewerFonts();
     void terminalInTheTabsFolder();
@@ -957,6 +966,304 @@ void WindowTest::queueBehindARunningJob()
     QTRY_VERIFY(!window_->isVisible());
 }
 
+void WindowTest::extractAsksLikeACopy()
+{
+    // F5 inside an archive, onto a folder that has both members already
+    // (#116): the conflict bar of a copy, naming the member by its
+    // place in the archive. Unattended from there on, the answer
+    // covers the first, the second is skipped without a question and
+    // the list of what was left out is up when the job ends.
+    if (QProcess::execute(QStringLiteral("bsdtar"), {QStringLiteral("-cf"), a_ + "/t.tar", QStringLiteral("-C"), a_,
+                                                     QStringLiteral("one.txt"), QStringLiteral("two.txt")}) != 0)
+        QSKIP("needs bsdtar");
+    write(b_ + "/one.txt", "old one");
+    write(b_ + "/two.txt", "old two");
+    const auto read = [](const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    Tab* tab = left()->activeTab();
+    tab->navigate(loc(a_ + "/t.tar"));
+    QTRY_VERIFY(tab->isArchive());
+    QTRY_COMPARE(tab->entryNames().size(), 2);
+    window_->execute(Command::MarkAll);
+    window_->execute(Command::Copy);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(openPrompt()->findChild<QLineEdit*>(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    auto* conflict = window_->findChild<ConflictBar*>();
+    QVERIFY(shows(conflict, QStringLiteral("one.txt")));
+    QCOMPARE(read(b_ + "/one.txt"), QByteArray("old one"));  // nothing replaced before the answer
+    JobRow* row = window_->findChild<JobRow*>();
+    QVERIFY(row && row->job()->kind() == core::JobKind::Extract);
+    buttonOf<QToolButton>(row, QStringLiteral("Unattended"))->click();
+    QVERIFY(row->job()->unattended());
+    buttonOf<QPushButton>(conflict, QStringLiteral("&Overwrite"))->click();
+    QTRY_VERIFY(window_->findChild<LogBar*>());
+    QCOMPARE(read(b_ + "/one.txt"), QByteArray("1"));
+    QCOMPARE(read(b_ + "/two.txt"), QByteArray("old two"));
+    QVERIFY(QDir(b_).entryList({QStringLiteral(".superfar-extract-*")}, QDir::AllEntries | QDir::Hidden).isEmpty());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    settle();
+    // Undo puts the replaced file back.
+    window_->execute(Command::Undo);
+    QTRY_COMPARE(read(b_ + "/one.txt"), QByteArray("old one"));
+    settle();
+}
+
+void WindowTest::previewZoom()
+{
+    // Ctrl+0 on a previewed image (#114): fit and 100%, the file's own
+    // pixels past the fitted frame, the zoom kept for the images that
+    // follow and dropped for anything else.
+    const auto png = [&](const char* name, int w, int h, Qt::GlobalColor colour) {
+        QImage image(w, h, QImage::Format_RGB32);
+        image.fill(colour);
+        QVERIFY(image.save(a_ + QLatin1Char('/') + QLatin1String(name)));
+    };
+    png("p1.png", 6000, 4000, Qt::red);
+    png("p2.png", 6000, 4000, Qt::blue);
+    png("p3.png", 3000, 4000, Qt::green);
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 6);
+    const auto cursorOn = [&](const char* name) {
+        tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf(name)), 0));
+    };
+    cursorOn("p1.png");
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(window_->findChild<Preview*>());
+    auto* preview = window_->findChild<Preview*>();
+    auto* view = preview->findChild<ImageView*>();
+    QVERIFY(view);
+    // The frame of the file whose name is up, decoded.
+    const auto shown = [&](const char* name) {
+        return shows(preview, QLatin1String(name)) && view->zoomable() && shows(preview, QStringLiteral("Dimensions"));
+    };
+    if (!QTest::qWaitFor([&] { return shown("p1.png"); }, 5000))
+        QSKIP("needs glycin's loaders");
+    const auto middle = [&] { return view->grab().toImage().pixelColor(view->width() / 2, view->height() / 2); };
+    QCOMPARE(view->zoom(), 0.0);
+    QVERIFY(view->scale() < 1);
+    QVERIFY(!shows(preview, QStringLiteral("shown at")));
+
+    // The key: 100%, said on the details, and the file's own pixels come.
+    window_->execute(Command::PreviewZoom);
+    QCOMPARE(view->zoom(), 1.0);
+    QVERIFY(shows(preview, QStringLiteral("6000 × 4000, shown at 100%")));
+    QTRY_VERIFY(view->hasFull());
+    QCOMPARE(middle(), QColor(Qt::red));
+    QVERIFY(tab->view()->hasFocus());  // the keys stay the list's
+
+    // The next of the same size keeps zoom and place, and gets its own
+    // pixels; the reply for the one before never shows.
+    const QPointF at = view->centre();
+    cursorOn("p2.png");
+    QTRY_VERIFY(shown("p2.png"));
+    QCOMPARE(view->zoom(), 1.0);
+    QCOMPARE(view->centre(), at);
+    QTRY_VERIFY(view->hasFull());
+    QCOMPARE(middle(), QColor(Qt::blue));
+
+    // Back and away again before the full frame is here: it is dropped.
+    cursorOn("p1.png");
+    cursorOn("p3.png");
+    QTRY_VERIFY(shown("p3.png"));
+    QCOMPARE(view->zoom(), 1.0);  // another size: the level stays, at the same part of the picture
+    QCOMPARE(view->centre(), QPointF(at.x() / 6000 * 3000, at.y()));
+    QTRY_VERIFY(view->hasFull());
+    QTest::qWait(300);
+    QCOMPARE(middle(), QColor(Qt::green));
+    window_->execute(Command::PreviewZoom);  // the key: fit
+    QCOMPARE(view->zoom(), 0.0);
+
+    // The wheel zooms around the pointer, up to 400% and down to fit.
+    const auto wheel = [&](int notches) {
+        const QPointF pos(view->width() / 4.0, view->height() / 4.0);
+        QWheelEvent event(pos, view->mapToGlobal(pos), QPoint(), QPoint(0, 120 * notches), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(view, &event);
+    };
+    wheel(1);
+    QVERIFY(view->zoom() > 0 && view->zoom() < 1);
+    wheel(40);
+    QCOMPARE(view->zoom(), ImageView::kMaxZoom);
+    QVERIFY(shows(preview, QStringLiteral("shown at 400%")));
+    wheel(-60);
+    QCOMPARE(view->zoom(), 0.0);
+
+    // Not an image: the zoom does not wait for the next one.
+    window_->execute(Command::PreviewZoom);
+    QCOMPARE(view->zoom(), 1.0);
+    cursorOn("one.txt");
+    QTRY_VERIFY(shows(preview, QStringLiteral("one.txt")) && preview->findChild<QPlainTextEdit*>()->isVisible());
+    window_->execute(Command::PreviewZoom);  // nothing to zoom
+    cursorOn("p3.png");
+    QTRY_VERIFY(shown("p3.png"));
+    QCOMPARE(view->zoom(), 0.0);
+    // Fit chosen by the key is kept as well.
+    window_->execute(Command::PreviewZoom);
+    window_->execute(Command::PreviewZoom);
+    QCOMPARE(view->zoom(), 0.0);
+    cursorOn("p1.png");
+    QTRY_VERIFY(shown("p1.png"));
+    QCOMPARE(view->zoom(), 0.0);
+    window_->execute(Command::Preview);
+}
+
+void WindowTest::audioPlaysOnTheKeyOnly()
+{
+    // An audio file in the preview (#115): what it is as sound, and
+    // not a sound until Ctrl+P. The key again stops it, and so does
+    // moving the cursor or closing the preview. The stand-in ffplay
+    // (see main) writes down its pid and sleeps.
+    write(a_ + "/tone.wav", "RIFF$\0\0\0WAVEfmt ");
+    QFile::remove(g_env + "/ffplay-call");
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 4);
+    const auto cursorOn = [&](const char* name) {
+        tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf(name)), 0));
+    };
+    const auto player = [&]() -> pid_t {
+        QFile f(g_env + "/ffplay-call");
+        return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().split('\n').last().split(' ').first().toInt() : 0;
+    };
+    const auto alive = [](pid_t pid) { return pid > 0 && ::kill(pid, 0) == 0; };
+    cursorOn("tone.wav");
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(window_->findChild<Preview*>());
+    auto* preview = window_->findChild<Preview*>();
+    QTRY_VERIFY(shows(preview, QStringLiteral("Title: Stand-in")));
+    QVERIFY(shows(preview, QStringLiteral("Length: 1:00")));
+    QVERIFY(shows(preview, QStringLiteral("Sound: pcm_s16le, 8000 Hz, mono")));
+    QVERIFY(shows(preview, QStringLiteral("0:00 / 1:00")));
+    QTest::qWait(300);
+    QCOMPARE(player(), 0);  // nothing by itself
+
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(alive(player()));
+    const pid_t first = player();
+    QTRY_VERIFY(shows(preview, QStringLiteral("0:01 / 1:00")));  // the playhead moves
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(!alive(first));
+    QVERIFY(!shows(preview, QStringLiteral("0:00 / 1:00")));  // stopped where it was
+
+    // Forward 10 s while stopped starts nothing; play goes on from there.
+    window_->execute(Command::PreviewNext);
+    QTest::qWait(100);
+    QCOMPARE(player(), first);
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(player() != first && alive(player()));
+    const pid_t second = player();
+    {
+        QFile f(g_env + "/ffplay-call");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY2(f.readAll().trimmed().split('\n').last().contains("-ss 1"), "resumes past the seek");
+    }
+    // The cursor moves on: silence.
+    cursorOn("one.txt");
+    QTRY_VERIFY(!alive(second));
+    QTRY_VERIFY(shows(preview, QStringLiteral("one.txt")));
+    window_->execute(Command::PreviewPlay);  // not audio: nothing to play
+    QTest::qWait(100);
+    QCOMPARE(player(), second);
+
+    // Closing the preview: silence.
+    cursorOn("tone.wav");
+    QTRY_VERIFY(shows(preview, QStringLiteral("Title: Stand-in")));
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(player() != second && alive(player()));
+    const pid_t third = player();
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(!alive(third));
+}
+
+void WindowTest::videoHasSound()
+{
+    // A playing video has its sound (#121): a second child beside the
+    // frames, started by Ctrl+P and stopped with the picture. Ctrl+M
+    // switches it off while the picture goes on, and that is kept. A
+    // video without an audio stream starts no player. Stand-ins for
+    // ffprobe, ffmpeg and ffplay (see main).
+    write(a_ + "/clip.mp4", "not really");
+    write(a_ + "/silent.mp4", "not really");
+    QFile::remove(g_env + "/ffplay-call");
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 5);
+    const auto cursorOn = [&](const char* name) {
+        tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf(name)), 0));
+    };
+    const auto lastCall = [&] {
+        QFile f(g_env + "/ffplay-call");
+        return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().split('\n').last() : QByteArray();
+    };
+    const auto player = [&]() -> pid_t { return lastCall().split(' ').first().toInt(); };
+    const auto alive = [](pid_t pid) { return pid > 0 && ::kill(pid, 0) == 0; };
+    cursorOn("clip.mp4");
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(window_->findChild<Preview*>());
+    auto* preview = window_->findChild<Preview*>();
+    auto* video = preview->findChild<VideoPlayer*>();
+    QVERIFY(video);
+    QTRY_VERIFY(video->active() && video->hasSound());
+    QVERIFY(video->soundOn());  // the default
+    QTest::qWait(300);
+    QCOMPARE(player(), 0);  // a still frame is silent
+
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(alive(player()));
+    const pid_t first = player();
+    QVERIFY2(lastCall().endsWith("/clip.mp4") && lastCall().contains("-nodisp"), lastCall().constData());
+    QVERIFY(video->playing());
+    // Pause: silence. Play again: sound again.
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(!alive(first));
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(player() != first && alive(player()));
+    const pid_t second = player();
+    // A seek while playing: the sound from there.
+    window_->execute(Command::PreviewNext);
+    QTRY_VERIFY(player() != second && alive(player()));
+    QTRY_VERIFY(!alive(second));
+    const pid_t third = player();
+    QVERIFY2(lastCall().contains("-ss 1"), lastCall().constData());
+
+    // Mute: the player goes, the picture plays on; unmute brings it back.
+    window_->execute(Command::PreviewMute);
+    QTRY_VERIFY(!alive(third));
+    QVERIFY(video->playing());
+    QVERIFY(!video->soundOn());
+    window_->execute(Command::PreviewMute);
+    QTRY_VERIFY(player() != third && alive(player()));
+    const pid_t fourth = player();
+
+    // No audio stream: no player, whatever the key.
+    cursorOn("silent.mp4");
+    QTRY_VERIFY(!alive(fourth));
+    QTRY_VERIFY(video->active() && shows(preview, QStringLiteral("silent.mp4")));
+    QVERIFY(!video->hasSound());
+    window_->execute(Command::PreviewPlay);
+    QVERIFY(video->playing());
+    QTest::qWait(300);
+    QCOMPARE(player(), fourth);
+
+    // Off is remembered: the next video plays without a player.
+    window_->execute(Command::PreviewMute);
+    cursorOn("clip.mp4");
+    QTRY_VERIFY(video->active() && video->hasSound() && shows(preview, QStringLiteral("clip.mp4")));
+    window_->execute(Command::PreviewPlay);
+    QVERIFY(video->playing());
+    QTest::qWait(300);
+    QCOMPARE(player(), fourth);
+    QCOMPARE(config_->choice(QStringLiteral("preview"), QStringLiteral("videoSound"), QStringLiteral("true")),
+             QStringLiteral("false"));
+    // On again, and closing the preview is silence.
+    window_->execute(Command::PreviewMute);
+    QTRY_VERIFY(player() != fourth && alive(player()));
+    const pid_t fifth = player();
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(!alive(fifth));
+}
+
 void WindowTest::syntaxColoursFromBat()
 {
     // The bat on PATH is the test's own: it writes down its arguments
@@ -1408,6 +1715,33 @@ int main(int argc, char** argv)
                   "printf '\\033[38;2;1;2;3m'; cat; printf '\\033[0m'\n");
         bat.close();
         bat.setPermissions(bat.permissions() | QFile::ExeOwner);
+        // Stand-ins for ffprobe and ffplay: one audio file's facts, and
+        // a player that writes down its pid and makes no sound.
+        QFile probe(g_env + "/bin/ffprobe");
+        if (!probe.open(QIODevice::WriteOnly))
+            return 1;
+        probe.write("#!/bin/sh\ncase \"$*\" in\n"
+                    "*a:0*silent*) echo '{\"streams\":[]}'; exit 0;;\n"
+                    "*a:0*) ;;\n"
+                    "*v:0*.mp4) echo '{\"streams\":[{\"width\":320,\"height\":240,\"avg_frame_rate\":\"25/1\","
+                    "\"duration\":\"60\"}]}'; exit 0;;\n"
+                    "*) exit 1;;\nesac\n"
+                    "echo '{\"streams\":[{\"codec_name\":\"pcm_s16le\",\"sample_rate\":\"8000\",\"channels\":1,"
+                    "\"duration\":\"60\"}],\"format\":{\"tags\":{\"title\":\"Stand-in\"}}}'\n");
+        // A stand-in for ffmpeg as the frame streamer calls it: black
+        // frames of the size asked for, twenty seconds of them.
+        QFile frames(g_env + "/bin/ffmpeg");
+        if (!frames.open(QIODevice::WriteOnly))
+            return 1;
+        frames.write("#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in scale=*) s=${1#scale=};; esac; shift; done\n"
+                     "w=${s%:*}; h=${s#*:}\nexec head -c $((w * h * 4 * 500)) /dev/zero\n");
+        frames.setPermissions(QFile::Permissions(0x7755));
+        probe.setPermissions(QFile::Permissions(0x7755));
+        QFile play(g_env + "/bin/ffplay");
+        if (!play.open(QIODevice::WriteOnly))
+            return 1;
+        play.write("#!/bin/sh\necho \"$$ $*\" >> '" + QFile::encodeName(g_env) + "/ffplay-call'\nexec sleep 30\n");
+        play.setPermissions(QFile::Permissions(0x7755));
         QFile entry(g_env + "/data/applications/zzqview.desktop");
         if (!entry.open(QIODevice::WriteOnly))
             return 1;

@@ -46,10 +46,10 @@ These are the product. When in doubt, they win.
    borrows the opposite pane (the window is often one column wide in a
    scrolling layout); a config option gives it a dedicated third slot, Opus
    style. Same component, same key, different slot. Images fit the slot,
-   text shows its head, a PDF its pages, a video plays, folders show count
-   and recursive size, archives a summary (counts, sizes, one folder or a
-   tarbomb, newest member, dropped paths) and the top of their tree,
-   anything else type, size, dates and permissions.
+   text shows its head, a PDF its pages, a video plays, audio shows its tags
+   and plays on Ctrl+P only, folders show count and recursive size, archives
+   a summary (counts, sizes, one folder or a tarbomb, newest member, dropped
+   paths) and the top of their tree, anything else type, size, dates, mode.
 10. **It follows the OS theme.** The app never defines a colour. Whatever
     the platform theme says (Kvantum, qt6ct, Fusion) is what it looks like.
 
@@ -137,7 +137,7 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   directory in a terminal (xdg-terminal-exec, else $TERMINAL) and holds the
   window until Enter; Ctrl+Enter inserts the name; Alt+F3 that terminal there
 - Ctrl+F4 (Ctrl+Q) preview (Ctrl+Home / PgUp / PgDown / End page a PDF or
-  seek a video, Ctrl+P plays); Ctrl+C / Ctrl+X / Ctrl+V work across apps
+  seek, Ctrl+P plays, Ctrl+M mutes video, Ctrl+0 zooms); Ctrl+C / X / V cross apps
 
 ## Config
 
@@ -328,7 +328,7 @@ tabs opening and closing while memory is sampled: it must plateau. `unshare
 
 Plugins, theming beyond the platform theme, an embedded terminal, a search
 index (the launcher's job), translations before 1.0, dialogs (rule 10), a
-decoder linked into the process (rule 8), sound or autoplay for video.
+decoder linked into the process (rule 8), autoplay of video or sound.
 
 ## Conventions
 

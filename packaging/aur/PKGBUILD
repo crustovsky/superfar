@@ -12,7 +12,7 @@ optdepends=('gvfs: trash, mounts, network shares, administrator access'
             'libarchive: open archives as folders, pack into them'
             'tumbler: thumbnails and media previews'
             'poppler: PDF pages in the preview'
-            'ffmpeg: video playback in the preview'
+            'ffmpeg: video and audio in the preview, with sound'
             'bat: syntax colours in the viewer and the preview'
             'xdg-terminal-exec: F4 and the command line in your terminal')
 options=('!debug')
