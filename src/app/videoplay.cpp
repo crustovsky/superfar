@@ -116,7 +116,7 @@ void VideoPlayer::onInfo(quint64 generation, const core::VideoInfo& info)
         line += tr(", %1 fps").arg(info.frameRate, 0, 'g', 4);
     if (info.duration > 0)
         line += tr(", %1 s").arg(info.duration, 0, 'f', 1);
-    line_ = line;
+    line_ = std::move(line);
     showNote();
     restart(0, false);  // the first frame, still: play is a key away
 }
