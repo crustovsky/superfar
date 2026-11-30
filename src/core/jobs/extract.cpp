@@ -247,6 +247,7 @@ void ExtractJob::unpack(const Location& staging, JobProgress& p)
     for (const QByteArray& m : members_)
         args.push_back(m);
     std::vector<const char*> argv;
+    argv.reserve(args.size() + 1);
     for (const QByteArray& a : args)
         argv.push_back(a.constData());
     argv.push_back(nullptr);

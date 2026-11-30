@@ -30,7 +30,7 @@ QString cleanTag(const QString& raw)
     QString out;
     out.reserve(kTagChars);
     // No more is looked at than could end up shown.
-    const qsizetype most = std::min<qsizetype>(raw.size(), 4 * kTagChars);
+    const qsizetype most = std::min(raw.size(), qsizetype{4} * kTagChars);
     for (qsizetype i = 0; i < most; ++i) {
         const QChar c = raw.at(i);
         out += c.isPrint() && !c.isSurrogate() ? c : QLatin1Char(' ');
@@ -107,9 +107,9 @@ void AudioPlayer::probe(const Location& file, quint64 generation)
         Q_EMIT failed(generation, QStringLiteral("audio plays from local files only"));
         return;
     }
-    const char* argv[] = {"ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
-                          "stream=codec_name,sample_rate,channels,bit_rate,duration:stream_tags"
-                          ":format=duration,bit_rate:format_tags",
+    const char* const entries = "stream=codec_name,sample_rate,channels,bit_rate,duration:stream_tags"
+                                ":format=duration,bit_rate:format_tags";
+    const char* argv[] = {"ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", entries,
                           "-of", "json", path.constData(), nullptr};
     probe_.run(argv, [this, generation](const Child::Result& r) {
         if (!r.spawned) {

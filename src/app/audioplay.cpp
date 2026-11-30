@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QWidget>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 constexpr double kSeekStep = 10;  // seconds for Prev and Next
@@ -12,7 +13,7 @@ constexpr int kTickMs = 250;      // the playhead's pace
 
 QString clockText(double seconds)
 {
-    const qint64 s = static_cast<qint64>(seconds + 0.5);
+    const qint64 s = std::llround(seconds);
     return s >= 3600 ? QStringLiteral("%1:%2:%3").arg(s / 3600).arg(s / 60 % 60, 2, 10, QLatin1Char('0')).arg(s % 60, 2, 10, QLatin1Char('0'))
                      : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
 }

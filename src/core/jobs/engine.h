@@ -229,10 +229,10 @@ struct TransferEngine {
                                                G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, nullptr));
         if (!info)
             return -1;
-        const guint32 mode = g_file_info_get_attribute_uint32(info.get(), G_FILE_ATTRIBUTE_UNIX_MODE) & 07777;
-        if ((mode & 0700) == 0700)
+        const guint32 mode = g_file_info_get_attribute_uint32(info.get(), G_FILE_ATTRIBUTE_UNIX_MODE) & 07777u;
+        if ((mode & 0700u) == 0700u)
             return -1;
-        setMode(dir, static_cast<int>(mode | 0700));
+        setMode(dir, static_cast<int>(mode | 0700u));
         return static_cast<int>(mode);
     }
 
