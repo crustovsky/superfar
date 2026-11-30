@@ -73,7 +73,8 @@ QString describe(keymap::Command c)
     case Command::PreviewPrev: return QStringLiteral("previewed PDF, video or audio: previous page, or back 10 seconds");
     case Command::PreviewNext: return QStringLiteral("previewed PDF, video or audio: next page, or forward 10 seconds");
     case Command::PreviewLast: return QStringLiteral("previewed PDF, video or audio: last page, or the end");
-    case Command::PreviewPlay: return QStringLiteral("previewed video: play or pause (no sound); previewed audio: play, or stop and keep the place (nothing plays by itself)");
+    case Command::PreviewPlay: return QStringLiteral("previewed video: play or pause, with its sound; previewed audio: play, or stop and keep the place (nothing plays by itself)");
+    case Command::PreviewMute: return QStringLiteral("the sound of previewed videos on or off, remembered; audio files always sound");
     case Command::PreviewZoom: return QStringLiteral("previewed image: fit or 100%, around the pointer when it is over the picture; there the wheel zooms up to 400% and a drag pans, and the zoom stays for the images that follow");
     case Command::Columns: return QStringLiteral("the pane's columns as a list: Space shows or hides one, Shift+Up and Shift+Down move it");
     case Command::Undo: return QStringLiteral("undo the last copy, move, trash, rename, new folder or file, extract, pack or attribute change; what it created goes to the trash; where there is none it asks before deleting");

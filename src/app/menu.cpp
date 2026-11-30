@@ -56,6 +56,7 @@ const std::vector<Group>& groups()
             {Command::ToggleHidden, "&Hidden files"}, {Command::ToggleSizes, "Recursive &sizes"},
             {Command::ToggleThumbnails, "&Thumbnails"}, {Command::Columns, "Col&umns"},
             {Command::ToggleHighlight, "S&yntax colours"}, {Command::PreviewZoom, "&Zoom the previewed image"},
+            {Command::PreviewMute, "Sou&nd of previewed videos"},
             {Command::None, ""},
             {Command::HideLeft, "&Left pane"}, {Command::HideRight, "&Right pane"},
             {Command::SwitchPane, "Switch &pane"}, {Command::ToggleTree, "Folder &tree"},

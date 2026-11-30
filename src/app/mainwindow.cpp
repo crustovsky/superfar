@@ -442,6 +442,12 @@ void MainWindow::execute(keymap::Command command)
         if (preview_)
             preview_->togglePlay();
         return;
+    case Command::PreviewMute:
+        if (preview_)
+            active_->showMessage(preview_->toggleSound() ? tr("Video sound on") : tr("Video sound off"));
+        else
+            active_->showMessage(tr("No preview to mute"));
+        return;
     case Command::PreviewZoom:
         if (!preview_ || !preview_->toggleZoom())
             active_->showMessage(tr("No previewed image to zoom"));

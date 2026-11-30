@@ -10,6 +10,8 @@ BIN=$(realpath "$BIN")
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME=$T/cfg XDG_STATE_HOME=$T/state
+# A scripted session makes no sound: what plays, plays to nobody.
+export SDL_AUDIODRIVER=dummy
 export QT_LOGGING_RULES='*.warning=false'
 # No desktop entries in sight: a scripted session must never open a file
 # with its default app on the developer's desktop (CI has none anyway).
@@ -97,12 +99,17 @@ if command -v pdftoppm > /dev/null && [ -d /usr/share/mime ]; then
     XDG_DATA_DIRS=$T/data
 fi
 if command -v ffmpeg > /dev/null && [ -d /usr/share/mime ]; then
-    # A clip made here; the preview plays, seeks, pauses and closes.
+    # A clip made here, with a tone; the preview plays, seeks, mutes,
+    # pauses and closes, and the sound's player goes with it.
     mkdir -p "$T/video" "$T/mime" && ln -sfn /usr/share/mime "$T/mime/mime"
-    ffmpeg -nostdin -v error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 -c:v mpeg4 "$T/video/clip.mp4"
+    ffmpeg -nostdin -v error -f lavfi -i testsrc=duration=3:size=320x240:rate=25 \
+        -f lavfi -i sine=frequency=440:duration=3 -c:v mpeg4 -c:a aac -shortest "$T/video/clip.mp4"
     XDG_DATA_DIRS=$T/mime
-    run video "Ctrl+Q;Ctrl+PgDown;Ctrl+P;Ctrl+Home;Ctrl+P;Ctrl+End;Escape" 5000 "$T/video" "$T/b"
+    run video "Ctrl+Q;Ctrl+PgDown;Ctrl+P;Ctrl+Home;Ctrl+M;Ctrl+M;Ctrl+P;Ctrl+End;Escape" 5500 "$T/video" "$T/b"
     XDG_DATA_DIRS=$T/data
+    sleep 0.5
+    check "the video's sound went with the window" sh -c "! pgrep -f '[f]fplay .*clip.mp4' > /dev/null"
+    check "the mute was left as it was found" sh -c "! grep -q '^videoSound=false' '$XDG_STATE_HOME/superfar/state.ini'"
 fi
 if command -v bsdtar > /dev/null; then
     # F5 inside an archive, onto a folder that has one of the members:
@@ -133,7 +140,7 @@ if command -v ffmpeg > /dev/null && command -v ffplay > /dev/null && [ -d /usr/s
     mkdir -p "$T/audio" "$T/mime" && ln -sfn /usr/share/mime "$T/mime/mime"
     ffmpeg -nostdin -v error -f lavfi -i sine=frequency=440:duration=20 "$T/audio/tone.wav"
     XDG_DATA_DIRS=$T/mime
-    SDL_AUDIODRIVER=dummy run audio "Ctrl+Q;Ctrl+P;Ctrl+PgDown;Ctrl+P;Ctrl+P" 4500 "$T/audio" "$T/b"
+    run audio "Ctrl+Q;Ctrl+P;Ctrl+PgDown;Ctrl+P;Ctrl+P" 4500 "$T/audio" "$T/b"
     XDG_DATA_DIRS=$T/data
     sleep 0.5
     check "the player went with the window" sh -c "! pgrep -f '[f]fplay .*tone.wav' > /dev/null"

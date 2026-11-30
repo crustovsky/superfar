@@ -21,6 +21,7 @@
 #include "preview.h"
 #include "tree.h"
 #include "uris.h"
+#include "videoplay.h"
 #include "viewer.h"
 
 #include <QApplication>
@@ -138,6 +139,7 @@ private Q_SLOTS:
     void extractAsksLikeACopy();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
+    void videoHasSound();
     void syntaxColoursFromBat();
     void viewerFonts();
     void terminalInTheTabsFolder();
@@ -1175,6 +1177,93 @@ void WindowTest::audioPlaysOnTheKeyOnly()
     QTRY_VERIFY(!alive(third));
 }
 
+void WindowTest::videoHasSound()
+{
+    // A playing video has its sound (#121): a second child beside the
+    // frames, started by Ctrl+P and stopped with the picture. Ctrl+M
+    // switches it off while the picture goes on, and that is kept. A
+    // video without an audio stream starts no player. Stand-ins for
+    // ffprobe, ffmpeg and ffplay (see main).
+    write(a_ + "/clip.mp4", "not really");
+    write(a_ + "/silent.mp4", "not really");
+    QFile::remove(g_env + "/ffplay-call");
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 5);
+    const auto cursorOn = [&](const char* name) {
+        tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf(name)), 0));
+    };
+    const auto lastCall = [&] {
+        QFile f(g_env + "/ffplay-call");
+        return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().split('\n').last() : QByteArray();
+    };
+    const auto player = [&]() -> pid_t { return lastCall().split(' ').first().toInt(); };
+    const auto alive = [](pid_t pid) { return pid > 0 && ::kill(pid, 0) == 0; };
+    cursorOn("clip.mp4");
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(window_->findChild<Preview*>());
+    auto* preview = window_->findChild<Preview*>();
+    auto* video = preview->findChild<VideoPlayer*>();
+    QVERIFY(video);
+    QTRY_VERIFY(video->active() && video->hasSound());
+    QVERIFY(video->soundOn());  // the default
+    QTest::qWait(300);
+    QCOMPARE(player(), 0);  // a still frame is silent
+
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(alive(player()));
+    const pid_t first = player();
+    QVERIFY2(lastCall().endsWith("/clip.mp4") && lastCall().contains("-nodisp"), lastCall().constData());
+    QVERIFY(video->playing());
+    // Pause: silence. Play again: sound again.
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(!alive(first));
+    window_->execute(Command::PreviewPlay);
+    QTRY_VERIFY(player() != first && alive(player()));
+    const pid_t second = player();
+    // A seek while playing: the sound from there.
+    window_->execute(Command::PreviewNext);
+    QTRY_VERIFY(player() != second && alive(player()));
+    QTRY_VERIFY(!alive(second));
+    const pid_t third = player();
+    QVERIFY2(lastCall().contains("-ss 1"), lastCall().constData());
+
+    // Mute: the player goes, the picture plays on; unmute brings it back.
+    window_->execute(Command::PreviewMute);
+    QTRY_VERIFY(!alive(third));
+    QVERIFY(video->playing());
+    QVERIFY(!video->soundOn());
+    window_->execute(Command::PreviewMute);
+    QTRY_VERIFY(player() != third && alive(player()));
+    const pid_t fourth = player();
+
+    // No audio stream: no player, whatever the key.
+    cursorOn("silent.mp4");
+    QTRY_VERIFY(!alive(fourth));
+    QTRY_VERIFY(video->active() && shows(preview, QStringLiteral("silent.mp4")));
+    QVERIFY(!video->hasSound());
+    window_->execute(Command::PreviewPlay);
+    QVERIFY(video->playing());
+    QTest::qWait(300);
+    QCOMPARE(player(), fourth);
+
+    // Off is remembered: the next video plays without a player.
+    window_->execute(Command::PreviewMute);
+    cursorOn("clip.mp4");
+    QTRY_VERIFY(video->active() && video->hasSound() && shows(preview, QStringLiteral("clip.mp4")));
+    window_->execute(Command::PreviewPlay);
+    QVERIFY(video->playing());
+    QTest::qWait(300);
+    QCOMPARE(player(), fourth);
+    QCOMPARE(config_->choice(QStringLiteral("preview"), QStringLiteral("videoSound"), QStringLiteral("true")),
+             QStringLiteral("false"));
+    // On again, and closing the preview is silence.
+    window_->execute(Command::PreviewMute);
+    QTRY_VERIFY(player() != fourth && alive(player()));
+    const pid_t fifth = player();
+    window_->execute(Command::Preview);
+    QTRY_VERIFY(!alive(fifth));
+}
+
 void WindowTest::syntaxColoursFromBat()
 {
     // The bat on PATH is the test's own: it writes down its arguments
@@ -1631,9 +1720,22 @@ int main(int argc, char** argv)
         QFile probe(g_env + "/bin/ffprobe");
         if (!probe.open(QIODevice::WriteOnly))
             return 1;
-        probe.write("#!/bin/sh\ncase \"$*\" in *a:0*) ;; *) exit 1;; esac\n"
+        probe.write("#!/bin/sh\ncase \"$*\" in\n"
+                    "*a:0*silent*) echo '{\"streams\":[]}'; exit 0;;\n"
+                    "*a:0*) ;;\n"
+                    "*v:0*.mp4) echo '{\"streams\":[{\"width\":320,\"height\":240,\"avg_frame_rate\":\"25/1\","
+                    "\"duration\":\"60\"}]}'; exit 0;;\n"
+                    "*) exit 1;;\nesac\n"
                     "echo '{\"streams\":[{\"codec_name\":\"pcm_s16le\",\"sample_rate\":\"8000\",\"channels\":1,"
                     "\"duration\":\"60\"}],\"format\":{\"tags\":{\"title\":\"Stand-in\"}}}'\n");
+        // A stand-in for ffmpeg as the frame streamer calls it: black
+        // frames of the size asked for, twenty seconds of them.
+        QFile frames(g_env + "/bin/ffmpeg");
+        if (!frames.open(QIODevice::WriteOnly))
+            return 1;
+        frames.write("#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in scale=*) s=${1#scale=};; esac; shift; done\n"
+                     "w=${s%:*}; h=${s#*:}\nexec head -c $((w * h * 4 * 500)) /dev/zero\n");
+        frames.setPermissions(QFile::Permissions(0x7755));
         probe.setPermissions(QFile::Permissions(0x7755));
         QFile play(g_env + "/bin/ffplay");
         if (!play.open(QIODevice::WriteOnly))

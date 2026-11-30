@@ -36,6 +36,7 @@ PageStrip::PageStrip(QWidget* parent)
     prev_ = button("go-previous", QStyle::SP_MediaSeekBackward);
     next_ = button("go-next", QStyle::SP_MediaSeekForward);
     last_ = button("go-last", QStyle::SP_MediaSkipForward);
+    sound_ = button("audio-volume-high", QStyle::SP_MediaVolume);
     layout_->addStretch(1);
     layout_->addWidget(play_);
     layout_->addWidget(first_);
@@ -44,7 +45,9 @@ PageStrip::PageStrip(QWidget* parent)
     layout_->addWidget(label_);
     layout_->addWidget(next_);
     layout_->addWidget(last_);
+    layout_->addWidget(sound_);
     layout_->addStretch(1);
+    sound_->hide();
     label_->setContentsMargins(6, 0, 6, 0);
     slider_->setRange(0, kSliderRange);
     slider_->setFocusPolicy(Qt::NoFocus);
@@ -57,6 +60,7 @@ PageStrip::PageStrip(QWidget* parent)
     connect(next_, &QToolButton::clicked, this, [this] { Q_EMIT stepRequested(Step::Next); });
     connect(last_, &QToolButton::clicked, this, [this] { Q_EMIT stepRequested(Step::Last); });
     connect(play_, &QToolButton::clicked, this, &PageStrip::playToggled);
+    connect(sound_, &QToolButton::clicked, this, &PageStrip::soundToggled);
     // A drag seeks once the hand rests for a moment, a click seeks at once.
     connect(slider_, &QSlider::sliderMoved, seekTimer_, qOverload<>(&QTimer::start));
     connect(slider_, &QSlider::sliderReleased, this, [this] {
@@ -90,6 +94,7 @@ void PageStrip::setPages(int page, int count)
     }
     play_->hide();
     slider_->hide();
+    sound_->hide();
     layout_->setStretch(0, 1);
     layout_->setStretch(layout_->count() - 1, 1);
     label_->setText(tr("Page %1 / %2").arg(page).arg(count));
@@ -132,8 +137,17 @@ void PageStrip::setTime(double position, double total, bool playing)
     show();
 }
 
+void PageStrip::setSound(bool available, bool on)
+{
+    sound_->setIcon(on ? QIcon::fromTheme(QStringLiteral("audio-volume-high"), style()->standardIcon(QStyle::SP_MediaVolume))
+                       : QIcon::fromTheme(QStringLiteral("audio-volume-muted"), style()->standardIcon(QStyle::SP_MediaVolumeMuted)));
+    sound_->setToolTip(on ? tr("Sound is on") : tr("Sound is off"));
+    sound_->setVisible(available);
+}
+
 void PageStrip::clear()
 {
     seekTimer_->stop();
+    sound_->hide();
     hide();
 }

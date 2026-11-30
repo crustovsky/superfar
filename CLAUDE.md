@@ -137,7 +137,7 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   directory in a terminal (xdg-terminal-exec, else $TERMINAL) and holds the
   window until Enter; Ctrl+Enter inserts the name; Alt+F3 that terminal there
 - Ctrl+F4 (Ctrl+Q) preview (Ctrl+Home / PgUp / PgDown / End page a PDF or
-  seek a video, Ctrl+P plays, Ctrl+0 an image at 100%); Ctrl+C / X / V cross apps
+  seek, Ctrl+P plays, Ctrl+M mutes video, Ctrl+0 zooms); Ctrl+C / X / V cross apps
 
 ## Config
 
@@ -328,7 +328,7 @@ tabs opening and closing while memory is sampled: it must plateau. `unshare
 
 Plugins, theming beyond the platform theme, an embedded terminal, a search
 index (the launcher's job), translations before 1.0, dialogs (rule 10), a
-decoder linked into the process (rule 8), autoplay, and sound for video.
+decoder linked into the process (rule 8), autoplay of video or sound.
 
 ## Conventions
 

@@ -101,6 +101,7 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::CTRL | Qt::Key_End), Command::PreviewLast},
         {QKeySequence(Qt::CTRL | Qt::Key_P), Command::PreviewPlay},
         {QKeySequence(Qt::CTRL | Qt::Key_0), Command::PreviewZoom},  // what viewers and browsers use
+        {QKeySequence(Qt::CTRL | Qt::Key_M), Command::PreviewMute},
         {QKeySequence(Qt::CTRL | Qt::Key_F9), Command::ToggleHighlight},
         {QKeySequence(Qt::SHIFT | Qt::Key_F9), Command::Undo},
         {QKeySequence(Qt::CTRL | Qt::Key_Z), Command::Undo},
@@ -207,6 +208,7 @@ QString label(Command command)
     case Command::PreviewLast: return QStringLiteral("Last page");
     case Command::PreviewPlay: return QStringLiteral("Play");
     case Command::PreviewZoom: return QStringLiteral("Zoom");
+    case Command::PreviewMute: return QStringLiteral("Mute");
     case Command::Columns: return QStringLiteral("Columns");
     case Command::Undo: return QStringLiteral("Undo");
     case Command::Redo: return QStringLiteral("Redo");
@@ -242,6 +244,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::PreviewFirst, "PreviewFirst"}, {Command::PreviewPrev, "PreviewPrev"},
         {Command::PreviewNext, "PreviewNext"}, {Command::PreviewLast, "PreviewLast"},
         {Command::PreviewPlay, "PreviewPlay"}, {Command::PreviewZoom, "PreviewZoom"},
+        {Command::PreviewMute, "PreviewMute"},
         {Command::Columns, "Columns"},
         {Command::Undo, "Undo"}, {Command::Redo, "Redo"}, {Command::ToggleHighlight, "ToggleHighlight"},
         {Command::OpenTerminal, "OpenTerminal"},

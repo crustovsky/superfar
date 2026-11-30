@@ -42,7 +42,8 @@ touch -d '2026-06-01 10:00' $D/Backup/site/style.css $D/Backup/site/TODO.txt
 printf 'Welcome to the demo folder.\n' > $D/README.txt
 cp tests/data/pages.pdf $D/Documents/manual.pdf
 mkdir -p $D/Videos
-ffmpeg -nostdin -v error -f lavfi -i testsrc2=duration=30:size=1280x720:rate=25 -c:v mpeg4 -q:v 4 $D/Videos/pattern.mp4 2>/dev/null || true
+ffmpeg -nostdin -v error -f lavfi -i testsrc2=duration=30:size=1280x720:rate=25 -f lavfi -i sine=frequency=440:duration=30 \
+    -c:v mpeg4 -q:v 4 -c:a aac -shortest $D/Videos/pattern.mp4 2>/dev/null || true
 # Modes worth a Permissions column: setgid, sticky, a script, a private file.
 mkdir -p $D/Projects/shared $D/Projects/scratch
 printf '#!/bin/sh\nrsync -a site/ host:/srv/www/\n' > $D/Projects/deploy.sh
@@ -51,6 +52,7 @@ printf 'API_TOKEN=not-a-real-one\n' > $D/Projects/secrets.env
 chmod 2775 $D/Projects/shared; chmod 1777 $D/Projects/scratch
 chmod 755 $D/Projects/deploy.sh; chmod 600 $D/Projects/secrets.env
 touch -d '2026-10-12 09:30' $D/Projects/* $D/Documents/* $D/Pictures/* $D/Music/* $D/Downloads/* $D/Projects/site/* $D/Videos/* $D/README.txt
+export SDL_AUDIODRIVER=dummy  # the video shot plays: to nobody
 export XDG_CONFIG_HOME=$PWD/build/shotcfg XDG_STATE_HOME=$PWD/build/shotstate QT_QPA_PLATFORM=offscreen
 mkdir -p build/shotstate/superfar
 VERSION=$(build/src/app/superfar --version | cut -d' ' -f2)

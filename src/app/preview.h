@@ -4,7 +4,7 @@
 // plain bytes capped at 1 MiB, a folder's count and recursive size, an
 // archive's summary and the top of its tree from bsdtar's listing, a
 // PDF's pages rendered by pdftoppm in a child, a video's frames decoded
-// by ffmpeg in a child, an audio file's length, format and tags from
+// by ffmpeg in a child (its sound by ffplay in another while it plays), an audio file's length, format and tags from
 // ffprobe (and its sound from ffplay, on the key only), and for
 // anything else type, size, dates and permissions.
 #pragma once
@@ -46,6 +46,8 @@ public:
     // stops an audio file; false otherwise.
     bool step(Step step);
     bool togglePlay();
+    // The sound of previewed videos on or off; returns how it stands now.
+    bool toggleSound();
     // A previewed image between fit and 100%; false when none is shown.
     bool toggleZoom();
     // The text's syntax colours again: the switch was flipped, or the

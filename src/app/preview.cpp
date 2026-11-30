@@ -73,7 +73,7 @@ Preview::Preview(const Services& services, QWidget* parent)
     , colours_(new Highlight(services.config, text_->document()))
 {
     pdf_ = new PdfPages(stack_, strip_, this);
-    video_ = new VideoPlayer(stack_, strip_, this);
+    video_ = new VideoPlayer(stack_, strip_, services.config, this);
     audio_ = new AudioPlay(stack_, strip_, this);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -235,6 +235,12 @@ bool Preview::togglePlay()
     else
         return false;
     return true;
+}
+
+bool Preview::toggleSound()
+{
+    video_->toggleSound();
+    return video_->soundOn();
 }
 
 bool Preview::toggleZoom()
