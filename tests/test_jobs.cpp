@@ -12,7 +12,11 @@
 #include "core/location.h"
 #include "core/monitor.h"
 
+#include <QDateTime>
+#include <QFileInfo>
+#include <QScopeGuard>
 #include <QSet>
+#include <functional>
 #include <QDir>
 #include <QFile>
 #include <QSignalSpy>
@@ -111,6 +115,9 @@ private Q_SLOTS:
     void undoAttributes();
     void undoSingleOperations();
     void undoPackAndExtract();
+    void extractAsksLikeACopy();
+    void extractMergesAndKeepsModes();
+    void extractSkipPauseAbort();
     void undoOfAnAbortedJob();
     void permanentDeleteRecordsNothing();
     void queuedJobsWaitTheirTurn();
@@ -1067,11 +1074,14 @@ void JobsTest::undoPackAndExtract()
         QSKIP("needs bsdtar");
     QVERIFY(QFile::exists(tmp.path() + "/made.tar.gz"));
 
-    // Into a folder that has src/ already: what the extraction merged
-    // into it is not undo's to sort out, the new top-level folder is.
+    // Into a folder that has src/ already: the file merged into it is
+    // what undo takes back, the folder that was there stays.
     core::ExtractJob merged(archive, {QByteArray("src/a.txt")}, loc(tmp.path() + "/out"), 0);
     runJob(merged);
-    QVERIFY(merged.undoItems().empty());
+    QCOMPARE(merged.undoItems().size(), 1u);
+    takeBack(entryOf(merged));
+    QVERIFY(!QFile::exists(tmp.path() + "/out/src/a.txt"));
+    QCOMPARE(read(tmp.path() + "/out/src/there.txt"), QByteArray("there"));
     QVERIFY(QDir().mkpath(tmp.path() + "/fresh"));
     core::ExtractJob extract(archive, {QByteArray("src/sub/b.txt"), QByteArray("src/a.txt")}, loc(tmp.path() + "/fresh"), 0);
     runJob(extract);
@@ -1084,6 +1094,287 @@ void JobsTest::undoPackAndExtract()
     QVERIFY(!QFile::exists(tmp.path() + "/made.tar.gz"));
     takeBack(std::move(redo), 0, true);
     QVERIFY(QFile::exists(tmp.path() + "/made.tar.gz"));
+}
+
+namespace {
+// Nothing of the staging folder may outlive a job.
+bool stagingLeft(const QString& dir)
+{
+    return !QDir(dir).entryList({QStringLiteral(".superfar-extract-*")}, QDir::AllEntries | QDir::Hidden).isEmpty();
+}
+
+void setModified(const QString& path, qint64 seconds)
+{
+    const struct timespec times[2] = {{seconds, 0}, {seconds, 0}};
+    QVERIFY(::utimensat(AT_FDCWD, QFile::encodeName(path).constData(), times, 0) == 0);
+}
+} // namespace
+
+void JobsTest::extractAsksLikeACopy()
+{
+    QTemporaryDir tmp;
+    makeTree(tmp.path() + "/src");
+    const core::Location archive = loc(tmp.path() + "/t.tar.gz");
+    core::PackJob pack(loc(tmp.path()), {QByteArray("src")}, archive, {});
+    runJob(pack);
+    if (!pack.log().empty())
+        QSKIP("needs bsdtar");
+    const QString out = tmp.path() + "/out";
+    QVERIFY(QDir().mkpath(out));
+    write(out + "/a.txt", "old");
+
+    int asked = 0;
+    core::Conflict seen;
+    std::vector<core::UndoItem> undo;
+    // a.txt and link out of src/, as F5 inside src/ would ask for them.
+    auto extract = [&](core::ConflictAction answer, bool forAll = false,
+                       std::vector<QByteArray> members = {"src/a.txt", "src/link"},
+                       const std::function<void(core::ExtractJob&)>& before = {}) -> std::vector<core::LogEntry> {
+        asked = 0;
+        core::ExtractJob job(archive, std::move(members), loc(out), 1);
+        connect(&job, &core::Job::conflict, [&](const core::Conflict& c) {
+            ++asked;
+            seen = c;
+            job.answerConflict(answer, forAll);
+        });
+        if (before)
+            before(job);
+        runJob(job);
+        undo = std::move(job.undoItems());
+        [&] { QVERIFY(!stagingLeft(out)); }();
+        return job.log();
+    };
+
+    // Skip: asked once, about the member by its place in the archive;
+    // the old bytes stay and the other member lands.
+    auto log = extract(core::ConflictAction::Skip);
+    QCOMPARE(asked, 1);
+    QCOMPARE(seen.name, QStringLiteral("a.txt"));
+    QVERIFY2(seen.sourcePath.endsWith(QStringLiteral("/t.tar.gz/src/a.txt")), qPrintable(seen.sourcePath));
+    QCOMPARE(seen.sourceSize, 3u);
+    QCOMPARE(seen.targetSize, 3u);
+    QCOMPARE(log.size(), 1u);
+    QCOMPARE(log.front().kind, core::LogEntry::Kind::Skipped);
+    QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+    QVERIFY(QFileInfo(out + "/link").isSymLink());
+    QCOMPARE(undo.size(), 1u);  // the link, which was new
+    takeBack({QStringLiteral("extract"), std::move(undo)});
+    QVERIFY(!QFileInfo(out + "/link").isSymLink());
+
+    // Overwrite replaces, and undo gives back what was replaced while
+    // taking the new file away.
+    log = extract(core::ConflictAction::Overwrite);
+    QCOMPARE(asked, 1);
+    QVERIFY(log.empty());
+    QCOMPARE(read(out + "/a.txt"), QByteArray("aaa"));
+    QVERIFY(QFileInfo(out + "/link").isSymLink());
+    takeBack({QStringLiteral("extract"), std::move(undo)});
+    QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+    QVERIFY(!QFileInfo(out + "/link").isSymLink());
+
+    // Rename leaves both.
+    log = extract(core::ConflictAction::Rename, false, {"src/a.txt"});
+    QVERIFY(log.empty());
+    QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+    QCOMPARE(read(out + "/a (2).txt"), QByteArray("aaa"));
+    QVERIFY(QFile::remove(out + "/a (2).txt"));
+
+    // Overwrite if newer goes by the member's own time.
+    setModified(out + "/a.txt", QDateTime::currentSecsSinceEpoch() + 3600);
+    log = extract(core::ConflictAction::OverwriteIfNewer, false, {"src/a.txt"});
+    QCOMPARE(log.size(), 1u);
+    QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+    setModified(out + "/a.txt", 1000);
+    log = extract(core::ConflictAction::OverwriteIfNewer, false, {"src/a.txt"});
+    QVERIFY(log.empty());
+    QCOMPARE(read(out + "/a.txt"), QByteArray("aaa"));
+
+    // A folder that exists is merged; only its clashing files ask, and
+    // "for all" answers the rest.
+    write(out + "/a.txt", "old");
+    QVERIFY(QDir().mkpath(out + "/sub"));
+    write(out + "/sub/b.txt", "old");
+    write(out + "/sub/mine.txt", "mine");
+    log = extract(core::ConflictAction::Overwrite, true, {"src/a.txt", "src/sub"});
+    QCOMPARE(asked, 1);
+    QVERIFY(log.empty());
+    QCOMPARE(read(out + "/a.txt"), QByteArray("aaa"));
+    QCOMPARE(read(out + "/sub/b.txt"), QByteArray("bbbb"));
+    QCOMPARE(read(out + "/sub/deep/c.txt"), QByteArray("c"));
+    QCOMPARE(read(out + "/sub/mine.txt"), QByteArray("mine"));
+    takeBack({QStringLiteral("extract"), std::move(undo)});
+    QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+    QCOMPARE(read(out + "/sub/b.txt"), QByteArray("old"));
+    QVERIFY(!QFile::exists(out + "/sub/deep"));
+    QCOMPARE(read(out + "/sub/mine.txt"), QByteArray("mine"));
+
+    // A policy set before the start asks nothing.
+    log = extract(core::ConflictAction::Ask, false, {"src/a.txt", "src/sub"},
+                  [](core::ExtractJob& job) { job.setConflictPolicy(core::ConflictAction::Skip); });
+    QCOMPARE(asked, 0);
+    QCOMPARE(log.size(), 2u);
+    QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+    QCOMPARE(read(out + "/sub/b.txt"), QByteArray("old"));
+    QCOMPARE(read(out + "/sub/deep/c.txt"), QByteArray("c"));
+
+    // Unattended never stops: the clash is skipped and listed.
+    log = extract(core::ConflictAction::Ask, false, {"src/a.txt"}, [](core::ExtractJob& job) { job.setUnattended(true); });
+    QCOMPARE(asked, 0);
+    QCOMPARE(log.size(), 1u);
+    QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+
+    // Aborted at the question: nothing replaced, no staging folder.
+    {
+        core::ExtractJob job(archive, {"src/a.txt"}, loc(out), 1);
+        connect(&job, &core::Job::conflict, [&] { job.abort(); });
+        runJob(job);
+        QVERIFY(job.aborted());
+        QCOMPARE(read(out + "/a.txt"), QByteArray("old"));
+        QVERIFY(!stagingLeft(out));
+    }
+
+    // A member that is not there is a failure with its name; the rest
+    // is extracted, and the bars end full.
+    {
+        QVERIFY(QDir().mkpath(tmp.path() + "/fresh"));
+        core::ExtractJob job(archive, {"src/sub", "src/nothing"}, loc(tmp.path() + "/fresh"), 1);
+        job.setTotals(4, 5);
+        core::JobProgress last;
+        connect(&job, &core::Job::progress, [&](const core::JobProgress& p) { last = p; });
+        runJob(job);
+        QCOMPARE(job.log().size(), 1u);
+        QCOMPARE(job.log().front().kind, core::LogEntry::Kind::Failed);
+        QVERIFY2(job.log().front().path.endsWith(QStringLiteral("/t.tar.gz/src/nothing")), qPrintable(job.log().front().path));
+        QCOMPARE(read(tmp.path() + "/fresh/sub/deep/c.txt"), QByteArray("c"));
+        QCOMPARE(last.phase, core::JobProgress::Phase::Done);
+        QCOMPARE(last.itemsDone, last.itemsTotal);
+        QCOMPARE(last.bytesDone, 5u);
+        QVERIFY(!stagingLeft(tmp.path() + "/fresh"));
+    }
+}
+
+void JobsTest::extractMergesAndKeepsModes()
+{
+    // A folder the archive holds read-only is still placed, merged
+    // into and left with its mode.
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/src/ro/inner"));
+    write(tmp.path() + "/src/ro/f.txt", "f");
+    write(tmp.path() + "/src/ro/inner/g.txt", "g");
+    const auto mode = [](const QString& path, mode_t m) { return ::chmod(QFile::encodeName(path).constData(), m) == 0; };
+    QVERIFY(mode(tmp.path() + "/src/ro/inner", 0555));
+    QVERIFY(mode(tmp.path() + "/src/ro", 0555));
+    const core::Location archive = loc(tmp.path() + "/t.tar");
+    core::PackJob pack(loc(tmp.path()), {QByteArray("src")}, archive, {});
+    runJob(pack);
+    const auto unlock = qScopeGuard([&] {
+        for (const char* d : {"/src/ro", "/src/ro/inner", "/out/ro", "/out/ro/inner", "/merged/ro", "/merged/ro/inner"})
+            mode(tmp.path() + QLatin1String(d), 0755);
+    });
+    if (!pack.log().empty())
+        QSKIP("needs bsdtar");
+    const auto modeOf = [](const QString& path) {
+        struct stat st {};
+        return ::stat(QFile::encodeName(path).constData(), &st) == 0 ? int(st.st_mode & 0777) : -1;
+    };
+
+    QVERIFY(QDir().mkpath(tmp.path() + "/out"));
+    core::ExtractJob fresh(archive, {"src/ro"}, loc(tmp.path() + "/out"), 1);
+    runJob(fresh);
+    QVERIFY2(fresh.log().empty(), fresh.log().empty() ? "" : qPrintable(fresh.log().front().message));
+    QCOMPARE(read(tmp.path() + "/out/ro/inner/g.txt"), QByteArray("g"));
+    QCOMPARE(modeOf(tmp.path() + "/out/ro"), 0555);
+    QCOMPARE(modeOf(tmp.path() + "/out/ro/inner"), 0555);
+    QCOMPARE(fresh.undoItems().size(), 1u);
+    QVERIFY(!stagingLeft(tmp.path() + "/out"));
+
+    QVERIFY(QDir().mkpath(tmp.path() + "/merged/ro"));
+    write(tmp.path() + "/merged/ro/mine.txt", "mine");
+    core::ExtractJob merged(archive, {"src/ro"}, loc(tmp.path() + "/merged"), 1);
+    runJob(merged);
+    QVERIFY2(merged.log().empty(), merged.log().empty() ? "" : qPrintable(merged.log().front().message));
+    QCOMPARE(read(tmp.path() + "/merged/ro/f.txt"), QByteArray("f"));
+    QCOMPARE(read(tmp.path() + "/merged/ro/inner/g.txt"), QByteArray("g"));
+    QCOMPARE(read(tmp.path() + "/merged/ro/mine.txt"), QByteArray("mine"));
+    QCOMPARE(modeOf(tmp.path() + "/merged/ro/inner"), 0555);
+    QVERIFY(!stagingLeft(tmp.path() + "/merged"));
+}
+
+void JobsTest::extractSkipPauseAbort()
+{
+    // While bsdtar runs: Skip leaves out the member it was writing,
+    // Pause stops the child, Abort kills it and leaves nothing behind.
+    // A stand-in bsdtar that is slow on its first member makes the
+    // moments certain.
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/bin"));
+    QVERIFY(QDir().mkpath(tmp.path() + "/out"));
+    write(tmp.path() + "/bin/bsdtar",
+          "#!/bin/sh\n"
+          "dir=$4\n"
+          "printf 'x slow.bin' >&2\n"
+          "echo slow > \"$dir/slow.bin\"\n"
+          "sleep 0.5\n"
+          "printf '\\nx quick.txt\\n' >&2\n"
+          "echo quick > \"$dir/quick.txt\"\n");
+    QVERIFY(QFile::setPermissions(tmp.path() + "/bin/bsdtar", QFile::Permissions(0x7755)));
+    write(tmp.path() + "/t.tar", "not read");
+    const QByteArray path = qgetenv("PATH");
+    qputenv("PATH", QFile::encodeName(tmp.path() + "/bin") + ':' + path);
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    const QString out = tmp.path() + "/out";
+    const auto staged = [&](const char* name) {
+        const QStringList dirs = QDir(out).entryList({QStringLiteral(".superfar-extract-*")}, QDir::Dirs | QDir::Hidden);
+        return !dirs.isEmpty() && QFile::exists(out + '/' + dirs.front() + '/' + QLatin1String(name));
+    };
+    const auto whenSlow = [](core::ExtractJob& job, std::function<void()> then) {
+        auto once = std::make_shared<bool>(false);
+        connect(&job, &core::Job::progress, &job, [once, then = std::move(then)](const core::JobProgress& p) {
+            if (!*once && p.currentName == QLatin1String("slow.bin")) {
+                *once = true;
+                then();
+            }
+        });
+    };
+
+    {
+        core::ExtractJob job(loc(tmp.path() + "/t.tar"), {"slow.bin", "quick.txt"}, loc(out), 0);
+        whenSlow(job, [&] { job.skip(); });
+        runJob(job);
+        QCOMPARE(job.log().size(), 1u);
+        QCOMPARE(job.log().front().kind, core::LogEntry::Kind::Skipped);
+        QVERIFY2(job.log().front().path.endsWith(QStringLiteral("/t.tar/slow.bin")), qPrintable(job.log().front().path));
+        QVERIFY(!QFile::exists(out + "/slow.bin"));
+        QCOMPARE(read(out + "/quick.txt"), QByteArray("quick\n"));
+        QVERIFY(!stagingLeft(out));
+        QVERIFY(QFile::remove(out + "/quick.txt"));
+    }
+    {
+        core::ExtractJob job(loc(tmp.path() + "/t.tar"), {"slow.bin", "quick.txt"}, loc(out), 0);
+        whenSlow(job, [&] { job.setPaused(true); });
+        QSignalSpy done(&job, &core::Job::finished);
+        job.start();
+        QTest::qWait(1200);  // well past the stand-in's half second
+        QVERIFY(job.paused());
+        QVERIFY(done.isEmpty());
+        QVERIFY(staged("slow.bin"));
+        QVERIFY(!staged("quick.txt"));  // stopped where it was
+        job.setPaused(false);
+        QTRY_VERIFY(!done.isEmpty());
+        QVERIFY(job.log().empty());
+        QCOMPARE(read(out + "/slow.bin"), QByteArray("slow\n"));
+        QCOMPARE(read(out + "/quick.txt"), QByteArray("quick\n"));
+        QVERIFY(!stagingLeft(out));
+        QVERIFY(QFile::remove(out + "/slow.bin") && QFile::remove(out + "/quick.txt"));
+    }
+    {
+        core::ExtractJob job(loc(tmp.path() + "/t.tar"), {"slow.bin", "quick.txt"}, loc(out), 0);
+        whenSlow(job, [&] { job.abort(); });
+        runJob(job);
+        QVERIFY(job.aborted());
+        QVERIFY(job.undoItems().empty());
+        QVERIFY(QDir(out).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+    }
 }
 
 void JobsTest::undoOfAnAbortedJob()

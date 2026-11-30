@@ -35,6 +35,7 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
@@ -131,6 +132,7 @@ private Q_SLOTS:
     void undoAndRedo();
     void warningsSayWhatCannotBeUndone();
     void queueBehindARunningJob();
+    void extractAsksLikeACopy();
     void syntaxColoursFromBat();
     void viewerFonts();
     void terminalInTheTabsFolder();
@@ -955,6 +957,51 @@ void WindowTest::queueBehindARunningJob()
     QTRY_VERIFY(openPrompt());
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
     QTRY_VERIFY(!window_->isVisible());
+}
+
+void WindowTest::extractAsksLikeACopy()
+{
+    // F5 inside an archive, onto a folder that has both members already
+    // (#116): the conflict bar of a copy, naming the member by its
+    // place in the archive. Unattended from there on, the answer
+    // covers the first, the second is skipped without a question and
+    // the list of what was left out is up when the job ends.
+    if (QProcess::execute(QStringLiteral("bsdtar"), {QStringLiteral("-cf"), a_ + "/t.tar", QStringLiteral("-C"), a_,
+                                                     QStringLiteral("one.txt"), QStringLiteral("two.txt")}) != 0)
+        QSKIP("needs bsdtar");
+    write(b_ + "/one.txt", "old one");
+    write(b_ + "/two.txt", "old two");
+    const auto read = [](const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    Tab* tab = left()->activeTab();
+    tab->navigate(loc(a_ + "/t.tar"));
+    QTRY_VERIFY(tab->isArchive());
+    QTRY_COMPARE(tab->entryNames().size(), 2);
+    window_->execute(Command::MarkAll);
+    window_->execute(Command::Copy);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(openPrompt()->findChild<QLineEdit*>(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    auto* conflict = window_->findChild<ConflictBar*>();
+    QVERIFY(shows(conflict, QStringLiteral("one.txt")));
+    QCOMPARE(read(b_ + "/one.txt"), QByteArray("old one"));  // nothing replaced before the answer
+    JobRow* row = window_->findChild<JobRow*>();
+    QVERIFY(row && row->job()->kind() == core::JobKind::Extract);
+    buttonOf<QToolButton>(row, QStringLiteral("Unattended"))->click();
+    QVERIFY(row->job()->unattended());
+    buttonOf<QPushButton>(conflict, QStringLiteral("&Overwrite"))->click();
+    QTRY_VERIFY(window_->findChild<LogBar*>());
+    QCOMPARE(read(b_ + "/one.txt"), QByteArray("1"));
+    QCOMPARE(read(b_ + "/two.txt"), QByteArray("old two"));
+    QVERIFY(QDir(b_).entryList({QStringLiteral(".superfar-extract-*")}, QDir::AllEntries | QDir::Hidden).isEmpty());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    settle();
+    // Undo puts the replaced file back.
+    window_->execute(Command::Undo);
+    QTRY_COMPARE(read(b_ + "/one.txt"), QByteArray("old one"));
+    settle();
 }
 
 void WindowTest::syntaxColoursFromBat()

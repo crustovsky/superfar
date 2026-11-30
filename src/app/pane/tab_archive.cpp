@@ -103,6 +103,21 @@ std::vector<QByteArray> Tab::archiveMembers() const
     return out;
 }
 
+std::pair<quint64, quint64> Tab::archiveTotals(const std::vector<QByteArray>& members) const
+{
+    quint64 items = 0, bytes = 0;
+    for (const core::ArchiveEntry& a : archiveEntries_) {
+        for (const QByteArray& m : members) {
+            if (a.path == m || (a.path.startsWith(m) && a.path.size() > m.size() && a.path[m.size()] == '/')) {
+                ++items;
+                bytes += a.size;
+                break;
+            }
+        }
+    }
+    return {items, bytes};
+}
+
 QString Tab::displayPath() const
 {
     if (!isArchive())

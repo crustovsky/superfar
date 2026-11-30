@@ -53,6 +53,10 @@ bool isArchiveName(const QByteArray& name);
 // program is missing, which is the common case.
 QString bsdtarError(const GError* error);
 
+// A member name as bsdtar prints it (\\ooo and the C escapes for what
+// its locale cannot show) back into the bytes of the name.
+QByteArray unescapeName(const QByteArray& text);
+
 // Parses "bsdtar -tvf" output (C.UTF-8 locale). Lines that do not fit are
 // skipped; dropped, when given, counts the members left out on purpose.
 // Exposed for tests.

@@ -191,9 +191,10 @@ src/core/             no widgets, GIO only, tested headless with QtTest
                       g_file_copy and g_file_move with a progress callback:
                       Pause blocks in it, Skip cancels the per-file
                       cancellable. A failed trash offers permanent delete.
-                      Extract and pack run bsdtar; attributes is chmod -R with
-                      X. Each records what it did (undo.h); undo inverts it,
-                      records the inverse (redo), trashes, asks before deleting
+                      Pack runs bsdtar; extract too, into a staging folder the
+                      copy loop (engine.h) places; attributes is chmod -R, X.
+                      Each records what it did (undo.h); undo inverts it and
+                      records the redo, trashes, asks before deleting
   monitor.cpp         coalesced: entries came or went, or one changed in place
   apps.cpp            GAppInfo: default app, open-with list, terminal apps
   mounts.cpp          volumes, mount, unmount; admin.cpp: admin:// past denials
