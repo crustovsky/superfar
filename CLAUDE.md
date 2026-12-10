@@ -307,15 +307,27 @@ cursor on the first); inline folder expanders; translations after 1.0.
 
 ## Release
 
-`tools/release.sh X.Y.Z` bumps the version in CMakeLists.txt (the one
-source) and the PKGBUILD, commits and tags vX.Y.Z. `git push
---follow-tags` runs release.yml, which refuses a tag that disagrees
-with CMakeLists.txt, builds the pacman package and the binary tarball
-on Arch and attaches both to a GitHub release. CI builds the same two
-files on every push, runs ctest and `tools/smoke.sh` (scripted
-offscreen sessions that must exit cleanly and leave the right files).
-After the tag is pushed, hash GitHub's archive tarball into the
-PKGBUILD's sha256sums (the AUR copy must match) and commit that.
+A release is three steps, because main only takes pull requests:
+
+1. `tools/release.sh X.Y.Z` opens the pull request that bumps the version
+   in CMakeLists.txt (the one source) and the PKGBUILD.
+2. `tools/release.sh --tag X.Y.Z` tags main after the merge and pushes the
+   tag. That runs release.yml, which refuses a tag that disagrees with
+   CMakeLists.txt, builds the pacman package and the binary tarball on Arch
+   and attaches both to a GitHub release.
+3. `tools/release.sh --checksum X.Y.Z` opens the pull request with the tag
+   tarball's checksum in the PKGBUILD's sha256sums (the AUR copy must
+   match), which is then copied to the AUR.
+
+Never tag by hand and never move a tag. CI builds the same two files on
+every push, runs ctest and `tools/smoke.sh` (scripted offscreen sessions
+that must exit cleanly and leave the right files).
+
+The rules on GitHub are files: `.github/rulesets/main.json` (no deletion,
+no force-push, pull requests only, `build-test` and `packages` must pass)
+and `tags.json` (`v*` tags cannot be deleted or moved). `tools/protect.sh`
+applies them and the repository settings that go with them. simplex and
+C64UV carry the same files and scripts: change all three together.
 
 Before a release: ctest in an `-fsanitize=address,undefined` build
 (tests/test_hostile.cpp is the input fuzz, tests/test_window.cpp the whole
