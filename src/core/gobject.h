@@ -65,4 +65,14 @@ inline bool isCancelled(const GError* e)
     return e && g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CANCELLED);
 }
 
+// When a folder's entries last changed, in nanoseconds: a local file
+// system moves it with each one that is created, deleted or renamed.
+inline constexpr const char* kStampAttributes = "time::modified,time::modified-nsec";
+
+inline quint64 stampOf(GFileInfo* info)
+{
+    return g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_TIME_MODIFIED) * 1'000'000'000
+        + g_file_info_get_attribute_uint32(info, "time::modified-nsec");
+}
+
 } // namespace core

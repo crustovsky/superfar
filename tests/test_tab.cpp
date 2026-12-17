@@ -66,6 +66,7 @@ class TabTest : public QObject {
 private Q_SLOTS:
     void initTestCase();
     void init();
+    void createdWhileLoading();
     void marksComeBack();
     void marksActOnlyWhereTheyLive();
     void vanishedNamesAreNotRestored();
@@ -121,6 +122,29 @@ void TabTest::init()
     write(root_ + "/sub/inner.txt", "in");
     write(root_ + "/a.txt", "a");
     write(root_ + "/b.txt", "b");
+}
+
+void TabTest::createdWhileLoading()
+{
+    // The status line speaks while the folder is read and once more
+    // when it has been, before the load is over: a file made at each of
+    // these moments shows up, the last one too (#133).
+    Tab tab(services_);
+    QStringList made;
+    auto writer = connect(&tab, &Tab::statusChanged, &tab, [&] {
+        made << QStringLiteral("new%1").arg(made.size());
+        write(root_ + '/' + made.last(), "x");
+    });
+    connect(&tab, &Tab::loaded, &tab, [&] { disconnect(writer); });
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QVERIFY(made.size() >= 2);
+    QTRY_COMPARE(tab.entryNames().size(), 3 + made.size());
+
+    // Not a folder, so not watched; and the next load is.
+    load(tab, [&] { tab.navigate(loc(root_ + "/a.txt")); });  // lands in its folder
+    QVERIFY(tab.monitoring());
+    write(root_ + "/last", "x");
+    QTRY_VERIFY(tab.entryNames().contains(QStringLiteral("last")));
 }
 
 void TabTest::marksComeBack()
