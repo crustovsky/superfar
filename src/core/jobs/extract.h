@@ -8,11 +8,15 @@
 //
 // Members are paths inside the archive; stripComponents drops that many
 // leading folders so what sits in the current archive folder lands
-// directly in the destination. While bsdtar runs, Pause stops it, Abort
+// directly in the destination. No members means all of them; the archive
+// is then listed first, for the totals. A destination that is not there
+// is made, and undo takes it away as a whole. While bsdtar runs, Pause stops it, Abort
 // kills it, and Skip leaves out the member it was writing.
 #pragma once
 
 #include "core/jobs/job.h"
+
+#include <QSet>
 
 typedef struct _GSubprocess GSubprocess;
 
@@ -34,6 +38,10 @@ protected:
 
 private:
     struct Unpack;
+    void scan(JobProgress& p);
+    bool isMember(const QByteArray& path) const;
+    bool makeDestination();
+    void settleDestination();
     void unpack(const Location& staging, JobProgress& p);
     void place(const Location& staging, JobProgress& p);
     QString memberPath(const QByteArray& staged) const;
@@ -41,6 +49,8 @@ private:
     Location archive_;
     std::vector<QByteArray> members_;
     Location dest_;
+    Location made_;  // the topmost folder made for the destination, if any
+    QSet<QByteArray> listed_;  // every path in the archive, when all are asked for
     int strip_;
     quint64 items_ = 0;
     quint64 bytes_ = 0;

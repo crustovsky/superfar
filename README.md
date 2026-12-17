@@ -76,7 +76,7 @@ thumbnail; nothing else changes.
 | **Copy, move, trash** | A job strip inside the window: progress for items and bytes, a throughput graph, Pause, Skip and Abort, conflicts and errors as bars, and an unattended mode that logs instead of asking. While a job runs, the next one asks whether to queue behind it (Enter) or run now beside it (Shift+Enter); queued jobs are listed under the running ones, each with Start now and Remove. | F5, F6, F8 |
 | **Permissions and owner** | `rwxr-xr-x` and `user:group` in the list as `ls -l` has them, sortable, edited in the row. For many items at once, and down their folders, in the properties panel. | F2 then Tab, Alt+F2 |
 | **As administrator** | Where permission is denied on a local folder or item, a bar offers to go on as administrator: opening the folder, the job's item (for all that follow, if you say so), a rename, a new folder or file. It goes through GVfs's `admin://` and polkit, so the password dialog is the system's own and nothing of superfar runs as root. Unattended jobs never escalate. | the bar, or `admin:///path` in Ctrl+L |
-| **Archives** | Open as read-only folders, extract with F5, pack the marked items into zip, tar.gz, tar.xz, tar.zst or 7z. | Enter, F5, Alt+F5 |
+| **Archives** | Open as read-only folders, extract members with F5 or whole archives with Shift+F6 (also on the right-click menu), pack the marked items into zip, tar.gz, tar.xz, tar.zst or 7z. | Enter, F5, Shift+F6, Alt+F5 |
 | **Open with and edit** | Open the marked items with another app: type to narrow the list, Enter opens, Ctrl+Enter also makes it the default; text that names no app runs as a command. F4 edits in a terminal with `$VISUAL`, `$EDITOR`, else nvim, vim, nano or vi. | Shift+F3, F4 |
 | **Multi-rename** | Wildcards, regex, find and replace, numbering, case and presets, with a live preview that calls out clashes. | Shift+F2 |
 | **Undo and redo** | Copy, move, trash, rename, new folder or file, extract, pack and attribute changes can be taken back. What an operation created goes to the trash, what it replaced comes back from it, and an item changed since is left alone. Nothing is deleted, except where there is no trash (a network share): there undo asks before it deletes. | Ctrl+Z, Ctrl+Shift+Z, Shift+F9, Shift+F10 |
@@ -135,7 +135,7 @@ modifier at its left end:
 | **F3** | view | open with | tree | terminal |
 | **F4** | edit | new file | preview | |
 | **F5** | copy | sync | sizes | pack |
-| **F6** | move | | thumbnails | bookmark |
+| **F6** | move | extract | thumbnails | bookmark |
 | **F7** | new folder | | hidden files | find |
 | **F8** | trash | delete | columns | invert marks |
 | **F9** | menu | undo | syntax colours | mark by pattern |

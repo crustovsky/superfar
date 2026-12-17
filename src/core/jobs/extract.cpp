@@ -1,8 +1,10 @@
 #include "core/jobs/extract.h"
 
 #include "core/archive.h"
+#include "core/child.h"
 #include "core/jobs/engine.h"
 
+#include <QDate>
 #include <QList>
 #include <algorithm>
 #include <cerrno>
@@ -88,6 +90,64 @@ QString ExtractJob::memberPath(const QByteArray& staged) const
     return archive_.displayPath() + QLatin1Char('/') + QString::fromUtf8(prefix + staged);
 }
 
+// Whether a path bsdtar complains about is one that was asked for.
+bool ExtractJob::isMember(const QByteArray& path) const
+{
+    if (path.isEmpty())
+        return false;
+    if (members_.empty())
+        return listed_.contains(path);
+    return std::any_of(members_.begin(), members_.end(),
+                       [&](const QByteArray& m) { return path == m || path.startsWith(m + '/'); });
+}
+
+// The whole archive: what it holds, for the totals. Should it not list,
+// the extraction says why.
+void ExtractJob::scan(JobProgress& p)
+{
+    const QByteArray path = archive_.path();
+    const char* argv[] = {"bsdtar", "-tvf", path.constData(), nullptr};
+    const Child::Result r = Child::runBlocking(argv, beginItem());
+    for (const ArchiveEntry& e : parseArchiveListing(r.out, QDate::currentDate().year())) {
+        listed_.insert(e.path);
+        ++p.itemsTotal;
+        p.bytesTotal += e.size;
+    }
+}
+
+bool ExtractJob::makeDestination()
+{
+    for (Location at = dest_; at.isValid() && !exists(at.path()); at = at.parent())
+        made_ = at;
+    if (!made_.isValid())
+        return true;
+    GError* error = nullptr;
+    if (g_file_make_directory_with_parents(dest_.gfile(), nullptr, &error))
+        return true;
+    GErrorPtr err(error);
+    logFail(dest_.displayPath(), errorMessage(err.get()));
+    settleDestination();
+    return false;
+}
+
+// Folders made for the destination: gone again when nothing came to be
+// in them, else the one thing undo has to take back.
+void ExtractJob::settleDestination()
+{
+    if (!made_.isValid())
+        return;
+    if (!undoItems().empty()) {
+        undoItems().clear();
+        record(UndoItem::created(made_));
+        return;
+    }
+    for (Location at = dest_; at.isValid(); at = at.parent()) {
+        g_file_delete(at.gfile(), nullptr, nullptr);  // only an empty one goes
+        if (at == made_)
+            break;
+    }
+}
+
 // bsdtar's run, read as it goes. With -v it names each member on stderr
 // ("x path", the path as it lands, escaped), which is the progress; its
 // other lines are errors.
@@ -146,10 +206,7 @@ struct ExtractJob::Unpack {
             return;  // the summary of the lines before; a name it extracted all the same
         const int colon = static_cast<int>(text.indexOf(": "));
         const QByteArray name = colon > 0 ? unescapeName(text.left(colon)) : QByteArray();
-        const bool member = std::any_of(job.members_.begin(), job.members_.end(), [&](const QByteArray& m) {
-            return !name.isEmpty() && (name == m || name.startsWith(m + '/'));
-        });
-        if (member) {
+        if (job.isMember(name)) {
             job.logFail(job.archive_.displayPath() + QLatin1Char('/') + QString::fromUtf8(name),
                         QString::fromUtf8(text.mid(colon + 2)));
             failed = true;
@@ -330,7 +387,7 @@ void ExtractJob::place(const Location& staging, JobProgress& p)
 void ExtractJob::run()
 {
     JobProgress p;
-    p.phase = JobProgress::Phase::Running;
+    p.phase = members_.empty() ? JobProgress::Phase::Scanning : JobProgress::Phase::Running;
     p.itemsTotal = std::max<quint64>(items_, members_.size());
     p.bytesTotal = bytes_;
     p.from = archive_.displayPath();
@@ -354,15 +411,22 @@ void ExtractJob::run()
         logFail(archive_.displayPath(), QStringLiteral("archives extract between local folders only"));
         return finish();
     }
-    QByteArray staged = destPath + "/.superfar-extract-XXXXXX";
-    if (!g_mkdtemp(staged.data())) {
-        logFail(dest_.displayPath(), QString::fromLocal8Bit(std::strerror(errno)));
-        return finish();
+    if (members_.empty()) {
+        scan(p);
+        p.phase = JobProgress::Phase::Running;
     }
-    const Staging staging{Location::fromPath(staged)};  // gone on every way out
-    unpack(staging.at, p);
-    if (!isAborted())
-        place(staging.at, p);
+    if (isAborted() || !makeDestination())
+        return finish();
+    QByteArray staged = destPath + "/.superfar-extract-XXXXXX";
+    if (g_mkdtemp(staged.data())) {
+        const Staging staging{Location::fromPath(staged)};  // gone on every way out
+        unpack(staging.at, p);
+        if (!isAborted())
+            place(staging.at, p);
+    } else {
+        logFail(dest_.displayPath(), QString::fromLocal8Bit(std::strerror(errno)));
+    }
+    settleDestination();
     finish();
 }
 

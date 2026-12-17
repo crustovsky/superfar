@@ -51,6 +51,7 @@ private:
     void toggleTree();
     void showTree();
     void startTransfer(bool move);
+    void extractArchives();  // Shift+F6: whole archives, one job each
     void promptMkdir();
     void confirmRemove(bool permanent);
     // source is the tab whose marks the job spends, if it is still there

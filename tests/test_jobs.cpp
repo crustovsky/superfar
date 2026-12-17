@@ -20,6 +20,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSignalSpy>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -116,6 +117,7 @@ private Q_SLOTS:
     void undoSingleOperations();
     void undoPackAndExtract();
     void extractAsksLikeACopy();
+    void extractWholeArchive();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
     void undoOfAnAbortedJob();
@@ -1251,6 +1253,61 @@ void JobsTest::extractAsksLikeACopy()
         QCOMPARE(last.bytesDone, 5u);
         QVERIFY(!stagingLeft(tmp.path() + "/fresh"));
     }
+}
+
+void JobsTest::extractWholeArchive()
+{
+    // No members means all of them: the totals come from a listing, and
+    // a folder that is not there yet is made (#127).
+    QTemporaryDir tmp;
+    makeTree(tmp.path() + "/src");
+    const core::Location archive = loc(tmp.path() + "/t.tar");
+    core::PackJob pack(loc(tmp.path()), {QByteArray("src")}, archive, {});
+    runJob(pack);
+    if (!pack.log().empty())
+        QSKIP("needs bsdtar");
+    const QString out = tmp.path() + "/new/deeper";
+    core::ExtractJob job(archive, {}, loc(out), 0);
+    core::JobProgress last;
+    connect(&job, &core::Job::progress, [&](const core::JobProgress& p) { last = p; });
+    runJob(job);
+    QVERIFY(job.log().empty());
+    QCOMPARE(read(out + "/src/sub/deep/c.txt"), QByteArray("c"));
+    QVERIFY(QFileInfo(out + "/src/link").isSymLink());
+    QVERIFY(!stagingLeft(out));
+    QCOMPARE(last.itemsTotal, 7u);
+    QCOMPARE(last.itemsDone, 7u);
+    QCOMPARE(last.bytesTotal, 8u);  // 3 + 4 + 1
+    // Undo takes the folders made for it as one thing.
+    QCOMPARE(job.undoItems().size(), 1u);
+    takeBack(entryOf(job));
+    QVERIFY(!QFile::exists(tmp.path() + "/new"));
+
+    // Not an archive: one failure, about the file, and no folder left.
+    write(tmp.path() + "/bad.zip", "nothing of the kind");
+    core::ExtractJob bad(loc(tmp.path() + "/bad.zip"), {}, loc(out), 0);
+    runJob(bad);
+    QCOMPARE(bad.log().size(), 1u);
+    QVERIFY(bad.log().front().path.endsWith(QStringLiteral("/bad.zip")));
+    QVERIFY(!QFile::exists(tmp.path() + "/new"));
+
+    // A damaged member is logged by its own name, the others arrive.
+    write(tmp.path() + "/ok.txt", "fine");
+    write(tmp.path() + "/hurt.txt", QByteArray(400, 'h'));
+    QCOMPARE(QProcess::execute(QStringLiteral("bsdtar"), {QStringLiteral("-a"), QStringLiteral("-cf"), tmp.path() + "/d.zip",
+                                                          QStringLiteral("--options"), QStringLiteral("zip:compression=store"),
+                                                          QStringLiteral("-C"), tmp.path(), QStringLiteral("hurt.txt"),
+                                                          QStringLiteral("ok.txt")}), 0);
+    QByteArray bytes = read(tmp.path() + "/d.zip");
+    const auto at = bytes.indexOf("hhhh");
+    QVERIFY(at > 0);
+    bytes[at] = 'X';
+    write(tmp.path() + "/d.zip", bytes);
+    core::ExtractJob hurt(loc(tmp.path() + "/d.zip"), {}, loc(out), 0);
+    runJob(hurt);
+    QCOMPARE(hurt.log().size(), 1u);
+    QVERIFY2(hurt.log().front().path.endsWith(QStringLiteral("/d.zip/hurt.txt")), qPrintable(hurt.log().front().path));
+    QCOMPARE(read(out + "/ok.txt"), QByteArray("fine"));
 }
 
 void JobsTest::extractMergesAndKeepsModes()

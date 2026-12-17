@@ -74,6 +74,40 @@ void MainWindow::startTransfer(bool move)
     });
 }
 
+void MainWindow::extractArchives()
+{
+    Tab* tab = active_->activeTab();
+    const std::vector<core::Location> archives = tab->selectedArchives();
+    if (archives.empty()) {
+        active_->showMessage(tab->isArchive() ? tr("F5 extracts archive members") : tr("Only local archives can be extracted"));
+        return;
+    }
+    PromptBar* bar = strip_->prompt(tr("Extract %1 to").arg(tab->selectionText()), tr("Extract"),
+                                    otherPane()->activeTab()->location().displayPath(), true);
+    const core::Location from = tab->location();
+    connect(bar, &PromptBar::accepted, this, [this, bar, tab = QPointer<Tab>(tab), from, archives](const QString& text) {
+        const core::Location target = core::Location::fromCommandLine(QFile::encodeName(text.trimmed()));
+        if (!target.isValid())
+            return;
+        // One after another: the first as the prompt said, the rest behind it.
+        bool queued = bar->queued();
+        for (const core::Location& archive : archives) {
+            auto* job = new core::ExtractJob(archive, {}, target, 0);
+            job->setSubject(archive.displayName());
+            job->setPlan(tr("%1 to %2").arg(archive.displayPath(), target.displayPath()));
+            // The job may have made the folder.
+            connect(job, &core::Job::finished, this, [this, parent = target.parent()] {
+                if (!parent.isValid())
+                    return;
+                refreshAt(parent);
+                tree_->refresh(parent);
+            });
+            runJob(job, tab, from, target, queued);
+            queued = true;
+        }
+    });
+}
+
 void MainWindow::copyToClipboard(bool cut)
 {
     if (active_->activeTab()->isArchive()) {

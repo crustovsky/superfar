@@ -68,6 +68,7 @@ enum class Command {
     About,             // Shift+F1, the Help menu, and once per new version
     ToggleTree,        // Ctrl+F3: hide or show the folder tree
     Pack,              // Alt+F5: the marked items into a new archive
+    Extract,           // Shift+F6: the marked archives into a folder
     PreviewFirst,      // paged preview content: first page
     PreviewPrev,
     PreviewNext,

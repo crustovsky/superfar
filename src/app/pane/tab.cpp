@@ -64,6 +64,7 @@ Tab::Tab(const Services& services, QWidget* parent)
     connect(model_, &ListModel::marksChanged, this, &Tab::updateStatus);
     connect(view_, &QAbstractItemView::activated, this, &Tab::activate);
     connect(view_, &ListView::commandRequested, this, &Tab::commandRequested);
+    view_->setArchiveCheck([this] { return !selectedArchives().empty(); });
     connect(view_, &ListView::textTyped, this, &Tab::typed);
     connect(view_, &ListView::cursorMoved, this, [this] {
         Q_EMIT cursorChanged(cursorLocation());

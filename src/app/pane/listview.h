@@ -8,6 +8,7 @@
 
 #include <QHash>
 #include <QTreeView>
+#include <functional>
 
 class ListView : public QTreeView {
     Q_OBJECT
@@ -30,6 +31,9 @@ public:
     // sortChanged() reports both.
     void showSort(int column, bool ascending);
     void setActivePane(bool active);
+    // Says whether what a right click acts on is only archives: the menu
+    // then offers to extract them.
+    void setArchiveCheck(std::function<bool()> check) { onlyArchives_ = std::move(check); }
     // Thumbnail mode: taller rows with a bigger decoration.
     void setThumbnailRows(bool on);
     // Only the first tab of the first pane reports bench marks.
@@ -74,6 +78,7 @@ private:
     void onSectionResized(int column, int oldSize, int newSize);
     void showColumnMenu(const QPoint& pos);  // a right click on the header
 
+    std::function<bool()> onlyArchives_;
     bool active_ = false;
     bool paintedRows_ = false;
     bool benchReporter_ = false;

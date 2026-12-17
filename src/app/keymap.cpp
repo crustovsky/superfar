@@ -95,6 +95,7 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::CTRL | Qt::Key_F3), Command::ToggleTree},
         {QKeySequence(Qt::CTRL | Qt::Key_F8), Command::Columns},
         {QKeySequence(Qt::ALT | Qt::Key_F5), Command::Pack},
+        {QKeySequence(Qt::SHIFT | Qt::Key_F6), Command::Extract},
         {QKeySequence(Qt::CTRL | Qt::Key_Home), Command::PreviewFirst},
         {QKeySequence(Qt::CTRL | Qt::Key_PageUp), Command::PreviewPrev},
         {QKeySequence(Qt::CTRL | Qt::Key_PageDown), Command::PreviewNext},
@@ -202,6 +203,7 @@ QString label(Command command)
     case Command::About: return QStringLiteral("About");
     case Command::ToggleTree: return QStringLiteral("Tree");
     case Command::Pack: return QStringLiteral("Pack");
+    case Command::Extract: return QStringLiteral("Extract");
     case Command::PreviewFirst: return QStringLiteral("First page");
     case Command::PreviewPrev: return QStringLiteral("Previous page");
     case Command::PreviewNext: return QStringLiteral("Next page");
@@ -240,7 +242,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::GoTo, "GoTo"}, {Command::LockTab, "LockTab"}, {Command::Properties, "Properties"},
         {Command::Bookmark, "Bookmark"}, {Command::ToggleThumbnails, "ToggleThumbnails"},
         {Command::MultiRename, "MultiRename"}, {Command::Sync, "Sync"}, {Command::About, "About"},
-        {Command::ToggleTree, "ToggleTree"}, {Command::Pack, "Pack"},
+        {Command::ToggleTree, "ToggleTree"}, {Command::Pack, "Pack"}, {Command::Extract, "Extract"},
         {Command::PreviewFirst, "PreviewFirst"}, {Command::PreviewPrev, "PreviewPrev"},
         {Command::PreviewNext, "PreviewNext"}, {Command::PreviewLast, "PreviewLast"},
         {Command::PreviewPlay, "PreviewPlay"}, {Command::PreviewZoom, "PreviewZoom"},

@@ -137,6 +137,7 @@ private Q_SLOTS:
     void warningsSayWhatCannotBeUndone();
     void queueBehindARunningJob();
     void extractAsksLikeACopy();
+    void extractWholeArchives();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
     void videoHasSound();
@@ -1009,6 +1010,38 @@ void WindowTest::extractAsksLikeACopy()
     window_->execute(Command::Undo);
     QTRY_COMPARE(read(b_ + "/one.txt"), QByteArray("old one"));
     settle();
+}
+
+void WindowTest::extractWholeArchives()
+{
+    // Shift+F6 (#127): every marked archive into the other pane, one
+    // job each; on anything else it says so and asks nothing.
+    const auto pack = [&](const QString& archive, const QString& name) {
+        return QProcess::execute(QStringLiteral("bsdtar"), {QStringLiteral("-cf"), archive, QStringLiteral("-C"), a_, name}) == 0;
+    };
+    if (!pack(a_ + "/x.tar", QStringLiteral("one.txt")))
+        QSKIP("needs bsdtar");
+    QVERIFY(pack(a_ + "/y.tar", QStringLiteral("two.txt")));
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 5);
+    const auto press = [&] { QTest::keyClick(tab->view(), Qt::Key_F6, Qt::ShiftModifier); };
+    press();  // the cursor is on sub/
+    QVERIFY(!openPrompt());
+    QVERIFY(shows(left(), QStringLiteral("Only local archives")));
+
+    tab->markGlob(QStringLiteral("*.tar"), true);
+    press();
+    QTRY_VERIFY(openPrompt());
+    QCOMPARE(promptEdit()->text(), b_);
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFile::exists(b_ + "/one.txt") && QFile::exists(b_ + "/two.txt"));
+    settle();
+    QCOMPARE(tab->markedCount(), 0);
+    // One job each, so one undo each, the last first.
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
+    settle();
+    QVERIFY(QFile::exists(b_ + "/one.txt"));
 }
 
 void WindowTest::previewZoom()

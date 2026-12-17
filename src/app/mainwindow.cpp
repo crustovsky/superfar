@@ -492,6 +492,9 @@ void MainWindow::execute(keymap::Command command)
     case Command::Pack:
         active_->openPack(otherPane()->activeTab()->location());
         return;
+    case Command::Extract:
+        extractArchives();
+        return;
     case Command::Trash:
         if (tree_->hasFocus() && tree_->currentPlace()) {
             places_->unmountCurrent();

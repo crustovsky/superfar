@@ -101,6 +101,8 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Shift+F5 folder sync panel: compares the active tab with the other
   pane's by size, time and optional SHA-256; copies or trashes the
   checked differences through the job engine
+- Shift+F6 extracts the marked archives whole, one job each, into the other
+  pane's folder or one typed (made if missing); on an archive's right-click menu
 - Alt+F5 pack panel: the marked items into a new zip, tar.gz, tar.xz,
   tar.zst or 7z (name, level, this folder or the other pane's) by
   bsdtar in a child, with progress, conflict and abort like a copy

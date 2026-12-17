@@ -125,6 +125,10 @@ if command -v bsdtar > /dev/null; then
     check "no staging folder is left" sh -c "! ls -A '$T/out' | grep -q '^\.superfar-extract'"
     run extractover "Return;Ctrl+A;F5;Return;Alt+O;Alt+O" 4500 "$T/arc" "$T/out"
     check "Overwrite replaced it" test "$(cat "$T/out/two.txt")" = new
+    # Shift+F6 on the archive itself: all of it, without opening it.
+    mkdir "$T/whole"
+    run extractwhole "Shift+F6;Return" 3500 "$T/arc" "$T/whole"
+    check "the whole archive was extracted" test "$(cat "$T/whole/two.txt" "$T/whole/more.txt" 2> /dev/null | tr '\n' ' ')" = "new more "
 fi
 if [ -d /usr/share/mime ]; then
     # An image in the preview: 100% and back, twice over.

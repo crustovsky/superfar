@@ -46,6 +46,9 @@ public:
     void run(const char* const* argv, std::function<void(const Result&)> done, const QByteArray* input = nullptr,
              const char* const* env = nullptr);
     void cancel();
+    // The same for a job's worker thread: returns when the program has
+    // ended, or has been killed because cancellable was cancelled.
+    static Result runBlocking(const char* const* argv, GCancellable* cancellable);
     bool running() const { return process_ != nullptr; }
 
 private:

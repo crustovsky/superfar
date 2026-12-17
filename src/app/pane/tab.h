@@ -41,6 +41,9 @@ public:
     std::vector<QByteArray> archiveMembers() const;  // marked or cursor, as paths inside
     // Entries and unpacked bytes of those members, what is below a folder included.
     std::pair<quint64, quint64> archiveTotals(const std::vector<QByteArray>& members) const;
+    // What selectedLocations() gives when every one of them is a local
+    // archive; empty otherwise, and inside an archive.
+    std::vector<core::Location> selectedArchives() const;
     QString displayPath() const;
     void reload();  // same folder again, keeping cursor, marks and scroll
     void reloadWithCursor(const QByteArray& name);

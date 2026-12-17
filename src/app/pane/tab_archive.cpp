@@ -118,6 +118,18 @@ std::pair<quint64, quint64> Tab::archiveTotals(const std::vector<QByteArray>& me
     return {items, bytes};
 }
 
+std::vector<core::Location> Tab::selectedArchives() const
+{
+    const auto isArchiveFile = [](const core::Entry& e) { return !e.isDir() && core::isArchiveName(e.name); };
+    const QModelIndex cursor = view_->currentIndex();
+    if (isArchive() || location_.path().isEmpty())
+        return {};
+    if (model_->markedCount() > 0 ? !model_->allMarked(isArchiveFile)
+                                  : !cursor.isValid() || !isArchiveFile(model_->entryAt(cursor.row())))
+        return {};
+    return selectedLocations();
+}
+
 QString Tab::displayPath() const
 {
     if (!isArchive())

@@ -49,6 +49,14 @@ int ListModel::markedNotShown() const
     return static_cast<int>(std::count(marked_.begin(), marked_.end(), quint8(1))) - shown;
 }
 
+bool ListModel::allMarked(const std::function<bool(const core::Entry&)>& test) const
+{
+    for (size_t i = 0; i < entries_.size(); ++i)
+        if (marked_[i] && !test(entries_[i]))
+            return false;
+    return true;
+}
+
 QSet<QByteArray> ListModel::markedNames() const
 {
     QSet<QByteArray> names;
