@@ -84,12 +84,14 @@ private:
     QListWidget* list_;
 };
 
-// A mount asking for credentials.
+// A mount asking for credentials, or an archive for its password.
 class AuthBar : public QFrame {
     Q_OBJECT
 public:
     AuthBar(const QString& message, const QString& user, const QString& domain, bool needUser,
             bool needDomain, bool needPassword, bool anonymousOk, QWidget* parent = nullptr);
+    // An encrypted archive: the password alone, and what it is for.
+    AuthBar(const QString& archive, bool again, const QString& okLabel, QWidget* parent = nullptr);
 
 Q_SIGNALS:
     void answered(const QString& user, const QString& domain, const QString& password, bool anonymous);
@@ -105,6 +107,7 @@ private:
     QLineEdit* domain_ = nullptr;
     QLineEdit* password_ = nullptr;
     QCheckBox* anonymous_ = nullptr;
+    QPushButton* ok_ = nullptr;
 };
 
 // Ctrl+G: a text field over a list of folders that narrows as you type.

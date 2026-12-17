@@ -34,13 +34,21 @@ void MainWindow::startTransfer(bool move)
         const int depth = tab->archiveDepth();
         const core::Location from = tab->location();
         const auto totals = tab->archiveTotals(members);
+        const QByteArray password = tab->archivePassword();
         connect(bar, &PromptBar::accepted, this,
-                [this, bar, tab = QPointer<Tab>(tab), from, archive, members, depth, totals](const QString& text) {
+                [this, bar, tab = QPointer<Tab>(tab), from, archive, members, depth, totals, password](const QString& text) {
             const core::Location target = core::Location::fromCommandLine(QFile::encodeName(text.trimmed()));
             if (!target.isValid())
                 return;
             auto* job = new core::ExtractJob(archive, members, target, depth);
             job->setTotals(totals.first, totals.second);
+            // One password per stay in the archive: what opened it for
+            // this job serves the next.
+            job->setPassword(password);
+            connect(job, &core::Job::finished, this, [job, tab, archive] {
+                if (tab && tab->archiveFile() == archive && !job->workingPassword().isEmpty())
+                    tab->setArchivePassword(job->workingPassword());
+            });
             job->setSubject(counted(static_cast<qint64>(members.size()), tr("item"), tr("items")));
             job->setPlan(tr("%1 from %2 to %3").arg(job->subject(), archive.displayPath(), target.displayPath()));
             runJob(job, tab, from, target, bar->queued());

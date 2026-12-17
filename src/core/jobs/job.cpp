@@ -4,6 +4,7 @@
 #include "core/gobject.h"
 
 #include <QElapsedTimer>
+#include <utility>
 
 namespace core {
 
@@ -132,6 +133,16 @@ void Job::answerError(ErrorAction action, bool applyToAll)
     cv_.notify_all();
 }
 
+void Job::answerPassword(const QByteArray& password)
+{
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        passwordAnswer_ = password;
+        answered_ = true;
+    }
+    cv_.notify_all();
+}
+
 bool Job::waitIfPaused()
 {
     if (paused_ && !aborted_) {
@@ -192,6 +203,22 @@ ErrorAction Job::askError(const Failure& f)
     std::unique_lock<std::mutex> lock(mutex_);
     cv_.wait(lock, [this] { return answered_ || aborted_; });
     return aborted_ ? ErrorAction::Abort : errorAnswer_;
+}
+
+std::optional<QByteArray> Job::askPassword(const QString& what, bool again)
+{
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (unattended_)
+            return std::nullopt;  // the caller logs it
+        answered_ = false;
+    }
+    Q_EMIT passwordNeeded(what, again);
+    std::unique_lock<std::mutex> lock(mutex_);
+    cv_.wait(lock, [this] { return answered_ || aborted_; });
+    if (aborted_)
+        return std::nullopt;
+    return std::exchange(passwordAnswer_, {});
 }
 
 void Job::report(const JobProgress& p, bool force)

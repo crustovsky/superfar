@@ -97,6 +97,8 @@ public:
     CheckBar* checks(const QString& message);  // the caller fills it
     AuthBar* auth(const QString& message, const QString& user, const QString& domain, bool needUser,
                   bool needDomain, bool needPassword, bool anonymousOk);
+    // The password of an archive that is being opened.
+    AuthBar* archivePassword(const QString& archive, bool again);
     GoToBar* goTo();
     OpenWithBar* openWith(const QString& title, std::vector<core::AppChoice> apps);
 

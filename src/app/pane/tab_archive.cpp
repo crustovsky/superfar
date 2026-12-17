@@ -17,6 +17,33 @@ void Tab::enterArchive(const core::Location& file)
     lister_->start(file, generation_);  // may fail synchronously, and that message must win
 }
 
+void Tab::onPasswordNeeded(quint64 generation, bool again)
+{
+    if (generation != generation_)
+        return;
+    namesEncrypted_ = true;
+    if (const QString missing = core::decryptProblem(); !missing.isEmpty()) {
+        Q_EMIT statusChanged(missing, QString());
+        return;
+    }
+    Q_EMIT statusChanged(tr("Encrypted"), QString());
+    Q_EMIT archivePasswordNeeded(again);
+}
+
+void Tab::openArchive(const QByteArray& password)
+{
+    archivePassword_ = password;
+    Q_EMIT statusChanged(tr("Reading archive"), QString());
+    lister_->start(archive_, generation_, password);
+}
+
+void Tab::leaveArchive()
+{
+    const core::Location parent = location_.parent();
+    cursorName_ = location_.basename();
+    load(parent);
+}
+
 void Tab::onArchiveListed(quint64 generation, std::vector<core::ArchiveEntry> entries)
 {
     if (generation != generation_)

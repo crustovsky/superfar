@@ -129,6 +129,14 @@ if command -v bsdtar > /dev/null; then
     mkdir "$T/whole"
     run extractwhole "Shift+F6;Return" 3500 "$T/arc" "$T/whole"
     check "the whole archive was extracted" test "$(cat "$T/whole/two.txt" "$T/whole/more.txt" 2> /dev/null | tr '\n' ' ')" = "new more "
+    # An encrypted one asks in the window (the keys posted here type
+    # capitals); Esc leaves nothing behind.
+    mkdir "$T/enc" "$T/encout"
+    bsdtar -a -cf "$T/enc/s.zip" --options zip:encryption=aes256 --passphrase PW -C "$T/arcsrc" two.txt
+    run extractesc "Shift+F6;Return;Escape" 3500 "$T/enc" "$T/encout"
+    check "Esc at the password extracted nothing" test -z "$(ls -A "$T/encout")"
+    run extractpass "Shift+F6;Return;P;W;Return" 4500 "$T/enc" "$T/encout"
+    check "the password opened the archive" test "$(cat "$T/encout/two.txt" 2> /dev/null)" = new
 fi
 if [ -d /usr/share/mime ]; then
     # An image in the preview: 100% and back, twice over.

@@ -44,6 +44,14 @@ public:
     // What selectedLocations() gives when every one of them is a local
     // archive; empty otherwise, and inside an archive.
     std::vector<core::Location> selectedArchives() const;
+    // An archive whose names are encrypted asks first (archivePasswordNeeded):
+    // the answer goes on with it, or back to the folder it is in.
+    void openArchive(const QByteArray& password);
+    void leaveArchive();
+    bool namesEncrypted() const { return namesEncrypted_; }
+    // Kept while the tab is in the archive, so F5 does not ask twice.
+    const QByteArray& archivePassword() const { return archivePassword_; }
+    void setArchivePassword(const QByteArray& password) { archivePassword_ = password; }
     QString displayPath() const;
     void reload();  // same folder again, keeping cursor, marks and scroll
     void reloadWithCursor(const QByteArray& name);
@@ -111,6 +119,7 @@ Q_SIGNALS:
     void adminNeeded(const core::Location& dir);
     void adminRenameNeeded(const core::Location& file, const QString& newName, const QString& error);
     void dropRequested(const std::vector<core::Location>& sources, const core::Location& target, bool move);
+    void archivePasswordNeeded(bool again);          // again: the one given is wrong
     void message(const QString& text);  // an error worth a moment in the status line
     // A rename or a cell edit happened: one item for the undo stack.
     void undoable(const QString& what, const core::UndoItem& item);
@@ -122,6 +131,7 @@ private:
     void onFailed(quint64 generation, const QString& error, core::ListFailure why);
     void onSearchFinished(quint64 generation, quint64 scanned);
     void enterArchive(const core::Location& file);
+    void onPasswordNeeded(quint64 generation, bool again);
     void onArchiveListed(quint64 generation, std::vector<core::ArchiveEntry> entries);
     void showArchiveDir(const QByteArray& dir);
     void onSpace(quint64 generation, bool ok, quint64 freeBytes);
@@ -154,6 +164,8 @@ private:
     core::Location archive_;
     QByteArray archiveDir_;  // folder inside the archive, '/' separated, no slashes at the ends
     std::vector<core::ArchiveEntry> archiveEntries_;
+    QByteArray archivePassword_;
+    bool namesEncrypted_ = false;
     core::SpaceQuery* space_;
     core::Monitor* monitor_;
     ListModel* model_;

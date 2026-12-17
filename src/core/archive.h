@@ -53,9 +53,17 @@ bool isArchiveName(const QByteArray& name);
 // program is missing, which is the common case.
 QString bsdtarError(const GError* error);
 
+// Why an archive with encrypted names cannot be opened even with its
+// password: 7z is not installed. Empty when it is.
+QString decryptProblem();
+
 // A member name as bsdtar prints it (\\ooo and the C escapes for what
 // its locale cannot show) back into the bytes of the name.
 QByteArray unescapeName(const QByteArray& text);
+
+// Makes a listed path what extraction would land: leading slashes and
+// "./" go. False for one that names nothing or climbs out with "..".
+bool cleanMemberPath(QByteArray& path, ArchiveDropped* dropped);
 
 // Parses "bsdtar -tvf" output (C.UTF-8 locale). Lines that do not fit are
 // skipped; dropped, when given, counts the members left out on purpose.
@@ -69,16 +77,19 @@ public:
     explicit ArchiveLister(QObject* parent = nullptr);
     ~ArchiveLister() override;
 
-    // Local files only: bsdtar needs a path.
-    void start(const Location& archive, quint64 generation);
+    // Local files only: bsdtar needs a path. With a password it is 7z
+    // that lists, for an archive whose names are encrypted.
+    void start(const Location& archive, quint64 generation, const QByteArray& password = {});
     void cancel();
 
 Q_SIGNALS:
     void listed(quint64 generation, std::vector<core::ArchiveEntry> entries, core::ArchiveDropped dropped);
     void failed(quint64 generation, const QString& message);
+    // The names are encrypted; again: the password given is wrong.
+    void passwordNeeded(quint64 generation, bool again);
 
 private:
-    Child child_;  // bsdtar, killed on cancel
+    Child child_{true};  // bsdtar or 7z, killed on cancel
 };
 
 } // namespace core

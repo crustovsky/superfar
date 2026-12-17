@@ -21,10 +21,12 @@ qt_add_library(superfar_core STATIC
   compare.cpp
   child.cpp
   archive.cpp
+  sevenzip.cpp
   pages.cpp
   video.cpp
   audio.cpp
   jobs/extract.cpp
+  jobs/unpack.cpp
   jobs/pack.cpp
   jobs/attributes.cpp
   fileops.cpp

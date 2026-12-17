@@ -132,12 +132,15 @@ QList<Config::TabState> Pane::tabStates() const
         Config::TabState t;
         // An administrator tab comes back as the plain folder: a start
         // that asks for a password nobody asked it to ask for is no start.
-        t.uri = core::admin::plain(tab->location()).uri();
+        // Nor does an archive that would ask: its folder comes back.
+        const core::Location at = tab->namesEncrypted() ? tab->location().parent() : tab->location();
+        t.uri = core::admin::plain(at).uri();
         t.hidden = tab->showHidden();
         t.locked = tab->isLocked();
         t.sizes = tab->recursiveSizes();
         t.thumbs = tab->thumbnails();
-        t.cursor = QString::fromLatin1(tab->currentName().toPercentEncoding());
+        const QByteArray cursor = tab->namesEncrypted() ? tab->location().basename() : tab->currentName();
+        t.cursor = QString::fromLatin1(cursor.toPercentEncoding());
         t.sort = QLatin1String(core::sortName(tab->sortBy()));
         t.descending = !tab->sortAscending();
         out.append(t);

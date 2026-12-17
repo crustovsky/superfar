@@ -69,7 +69,7 @@ QString describe(keymap::Command c)
     case Command::About: return QStringLiteral("name, version and build date");
     case Command::ToggleTree: return QStringLiteral("hide or show the folder tree; hidden, it does no work");
     case Command::Pack: return QStringLiteral("pack the marked items (or the cursor) into a new archive: zip, tar.gz, tar.xz, tar.zst or 7z");
-    case Command::Extract: return QStringLiteral("extract the marked archives (or the cursor's) to a folder, the other pane's unless you type another; one that is not there is made");
+    case Command::Extract: return QStringLiteral("extract the marked archives (or the cursor's) to a folder, the other pane's unless you type another; one that is not there is made; an encrypted archive asks for its password");
     case Command::PreviewFirst: return QStringLiteral("previewed PDF, video or audio: first page, or the start (the list keeps these keys otherwise)");
     case Command::PreviewPrev: return QStringLiteral("previewed PDF, video or audio: previous page, or back 10 seconds");
     case Command::PreviewNext: return QStringLiteral("previewed PDF, video or audio: next page, or forward 10 seconds");

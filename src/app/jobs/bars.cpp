@@ -258,7 +258,7 @@ AuthBar::AuthBar(const QString& message, const QString& user, const QString& dom
         anonymous_ = new QCheckBox(tr("&Anonymous"), this);
         row->addWidget(anonymous_);
     }
-    auto* ok = button(tr("&Connect"), this);
+    auto* ok = ok_ = button(tr("&Connect"), this);
     auto* cancel = button(tr("&Cancel"), this);
     row->addWidget(ok);
     row->addWidget(cancel);
@@ -269,6 +269,14 @@ AuthBar::AuthBar(const QString& message, const QString& user, const QString& dom
     if (needUser && user.isEmpty())
         first = user_;
     setFocusProxy(first ? first : static_cast<QWidget*>(ok));
+}
+
+AuthBar::AuthBar(const QString& archive, bool again, const QString& okLabel, QWidget* parent)
+    : AuthBar(again ? tr("Wrong password for %1, try again").arg(archive)
+                    : tr("%1 is encrypted").arg(archive),
+              QString(), QString(), false, false, true, false, parent)
+{
+    ok_->setText(okLabel);
 }
 
 void AuthBar::submit()

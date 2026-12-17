@@ -21,6 +21,8 @@
 #include <QFile>
 #include <QSignalSpy>
 #include <QProcess>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -118,6 +120,8 @@ private Q_SLOTS:
     void undoPackAndExtract();
     void extractAsksLikeACopy();
     void extractWholeArchive();
+    void extractEncrypted();
+    void extractEncrypted_data();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
     void undoOfAnAbortedJob();
@@ -1308,6 +1312,120 @@ void JobsTest::extractWholeArchive()
     QCOMPARE(hurt.log().size(), 1u);
     QVERIFY2(hurt.log().front().path.endsWith(QStringLiteral("/d.zip/hurt.txt")), qPrintable(hurt.log().front().path));
     QCOMPARE(read(out + "/ok.txt"), QByteArray("fine"));
+}
+
+void JobsTest::extractEncrypted_data()
+{
+    QTest::addColumn<QString>("file");
+    QTest::addColumn<QStringList>("maker");
+    const QStringList bsdtar = {"bsdtar", "-a", "--passphrase", "pw", "-cf", "%", "src", "--options"};
+    QTest::newRow("zip aes") << "t.zip" << (bsdtar + QStringList{"zip:encryption=aes256"});
+    QTest::newRow("zip traditional") << "t.zip" << (bsdtar + QStringList{"zip:encryption=traditional"});
+    QTest::newRow("7z") << "t.7z" << QStringList{"7z", "a", "-snl", "-ppw", "%", "src"};
+    QTest::newRow("7z names too") << "t.7z" << QStringList{"7z", "a", "-snl", "-ppw", "-mhe=on", "%", "src"};
+}
+
+void JobsTest::extractEncrypted()
+{
+    // The job asks for the password, again when it is wrong, and places
+    // nothing it could not decrypt (#126).
+    QFETCH(QString, file);
+    QFETCH(QStringList, maker);
+    QTemporaryDir tmp;
+    makeTree(tmp.path() + "/src");
+    write(tmp.path() + "/src/w*.txt", "star");
+    write(tmp.path() + "/src/wide.txt", "wide");
+    const QString path = tmp.path() + '/' + file;
+    // --options goes before the names for bsdtar.
+    if (maker.first() == QStringLiteral("bsdtar")) {
+        const QString options = maker.takeLast();
+        maker.removeLast();
+        maker.insert(1, options);
+        maker.insert(1, QStringLiteral("--options"));
+    }
+    maker.replaceInStrings(QStringLiteral("%"), path);
+    QProcess make;
+    make.setWorkingDirectory(tmp.path());
+    make.setStandardOutputFile(QProcess::nullDevice());
+    make.start(maker.first(), maker.mid(1));
+    if (!make.waitForFinished() || make.exitCode() != 0)
+        QSKIP("needs bsdtar and 7z");
+
+    // Stand-ins in front of both tools write down what they are called with.
+    const QByteArray oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+    QVERIFY(QDir().mkpath(tmp.path() + "/bin"));
+    for (const QString tool : {"bsdtar", "7z"}) {
+        const QString real = QStandardPaths::findExecutable(tool);
+        if (real.isEmpty())
+            continue;
+        write(tmp.path() + "/bin/" + tool, QStringLiteral("#!/bin/sh\necho \"$@\" >> '%1/calls'\nexec '%2' \"$@\"\n").arg(tmp.path(), real).toUtf8());
+        QVERIFY(QFile::setPermissions(tmp.path() + "/bin/" + tool, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
+    qputenv("PATH", QFile::encodeName(tmp.path() + "/bin:") + oldPath);
+
+    const QString out = tmp.path() + "/out";
+    QVERIFY(QDir().mkpath(out));
+    QList<bool> asked;
+    QByteArray worked;
+    const auto extract = [&](std::vector<QByteArray> members, int strip, QList<QByteArray> answers, const QByteArray& known = {},
+                             bool unattended = false) {
+        asked.clear();
+        core::ExtractJob job(loc(path), std::move(members), loc(out), strip);
+        job.setPassword(known);
+        job.setUnattended(unattended);
+        connect(&job, &core::Job::passwordNeeded, &job, [&](const QString& what, bool again) {
+            QCOMPARE(what, file);
+            asked << again;
+            if (answers.isEmpty())
+                job.abort();
+            else
+                job.answerPassword(answers.takeFirst());
+        });
+        runJob(job);
+        worked = job.workingPassword();
+        [&] { QVERIFY(!stagingLeft(out)); }();
+        return job.log();
+    };
+
+    // Wrong, wrong, right: the whole archive.
+    auto log = extract({}, 0, {"no", "", "pw"});
+    QVERIFY2(log.empty(), qPrintable(log.empty() ? QString() : log.front().path + log.front().message));
+    QCOMPARE(asked, QList<bool>({false, true, true}));
+    QCOMPARE(worked, QByteArray("pw"));
+    QCOMPARE(read(out + "/src/sub/deep/c.txt"), QByteArray("c"));
+    QCOMPARE(read(out + "/src/a.txt"), QByteArray("aaa"));
+    QVERIFY(QDir(out + "/src").removeRecursively());
+
+    // Members out of a folder, the password known: no question, they
+    // land without the folder, and a * is a name.
+    log = extract({"src/sub", "src/w*.txt"}, 1, {}, "pw");
+    QVERIFY2(log.empty(), qPrintable(log.empty() ? QString() : log.front().path + QLatin1Char(0x7c) + log.front().message));
+    QVERIFY(asked.isEmpty());
+    QCOMPARE(read(out + "/sub/b.txt"), QByteArray("bbbb"));
+    QCOMPARE(read(out + "/w*.txt"), QByteArray("star"));
+    QVERIFY(!QFile::exists(out + "/wide.txt") || maker.first() == QStringLiteral("bsdtar"));  // a pattern to bsdtar
+    QVERIFY(!QFile::exists(out + "/src"));
+    QVERIFY(QDir(out).removeRecursively());
+    QVERIFY(QDir().mkpath(out));
+
+    // Esc at the question, and nobody to ask: nothing lands.
+    log = extract({"src/a.txt"}, 1, {"no"});
+    QCOMPARE(asked, QList<bool>({false, true}));
+    QVERIFY(worked.isEmpty());
+    QVERIFY(QDir(out).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot));
+    for (const std::vector<QByteArray>& members : {std::vector<QByteArray>{}, {"src/a.txt"}}) {
+        log = extract(members, 0, {}, {}, true);
+        QVERIFY(asked.isEmpty());
+        QCOMPARE(log.size(), 1u);
+        QVERIFY2(log.front().message.contains(QStringLiteral("needs a password")), qPrintable(log.front().message));
+        QVERIFY(QDir(out).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot));
+    }
+
+    // The password never was an argument.
+    const QByteArray calls = read(tmp.path() + "/calls");
+    QVERIFY(calls.contains(QFile::encodeName(file)));
+    QVERIFY2(!calls.contains("pw") && !calls.contains("-p"), calls.constData());
 }
 
 void JobsTest::extractMergesAndKeepsModes()

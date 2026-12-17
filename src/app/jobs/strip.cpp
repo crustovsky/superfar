@@ -263,6 +263,21 @@ void JobStrip::addJob(core::Job* job, bool queued)
         });
         showBar(bar, row);
     });
+    connect(job, &core::Job::passwordNeeded, this, [this, job, row](const QString& what, bool again) {
+        auto* bar = new AuthBar(what, again, tr("&Extract"), this);
+        row->setWaiting(true);
+        connect(bar, &AuthBar::answered, this, [this, job, row, bar](const QString&, const QString&, const QString& password) {
+            row->setWaiting(false);
+            job->answerPassword(password.toUtf8());
+            removeBar(bar);
+        });
+        connect(bar, &AuthBar::rejected, this, [this, job, row, bar] {
+            row->setWaiting(false);
+            job->abort();
+            removeBar(bar);
+        });
+        showBar(bar, row);
+    });
     connect(job, &core::Job::finished, this, [this, job, row] {
         if (QWidget* open = row->question())  // aborted from the row instead of answered
             removeBar(open);
@@ -324,6 +339,15 @@ AuthBar* JobStrip::auth(const QString& message, const QString& user, const QStri
                         bool needDomain, bool needPassword, bool anonymousOk)
 {
     auto* bar = new AuthBar(message, user, domain, needUser, needDomain, needPassword, anonymousOk, this);
+    connect(bar, &AuthBar::answered, this, [this, bar] { removeBar(bar); });
+    connect(bar, &AuthBar::rejected, this, [this, bar] { removeBar(bar); });
+    showBar(bar);
+    return bar;
+}
+
+AuthBar* JobStrip::archivePassword(const QString& archive, bool again)
+{
+    auto* bar = new AuthBar(archive, again, tr("&Open"), this);
     connect(bar, &AuthBar::answered, this, [this, bar] { removeBar(bar); });
     connect(bar, &AuthBar::rejected, this, [this, bar] { removeBar(bar); });
     showBar(bar);
