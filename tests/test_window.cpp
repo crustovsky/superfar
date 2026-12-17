@@ -138,6 +138,7 @@ private Q_SLOTS:
     void queueBehindARunningJob();
     void extractAsksLikeACopy();
     void extractWholeArchives();
+    void abortAtAQuestion();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
     void videoHasSound();
@@ -1042,6 +1043,25 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::abortAtAQuestion()
+{
+    // Abort on the row while its question is open: the question goes
+    // with the job and the strip with both.
+    write(b_ + "/one.txt", "old");
+    Tab* tab = left()->activeTab();
+    tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf("one.txt")), 0));
+    window_->execute(Command::Copy);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    buttonOf<QToolButton>(window_->findChild<JobRow*>(), QStringLiteral("Abort"))->click();
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    if (auto* log = window_->findChild<LogBar*>(); log && log->isVisible())
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    QTRY_VERIFY(!window_->findChild<JobStrip*>()->isVisible());
+    QTRY_VERIFY(tab->view()->hasFocus());
 }
 
 void WindowTest::previewZoom()

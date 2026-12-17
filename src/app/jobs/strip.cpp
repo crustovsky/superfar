@@ -108,6 +108,7 @@ void JobRow::setQueued(bool queued)
 void JobRow::addBar(QWidget* bar)
 {
     layout_->addWidget(bar);
+    question_ = bar;
 }
 
 void JobRow::onProgress(const core::JobProgress& p)
@@ -263,6 +264,8 @@ void JobStrip::addJob(core::Job* job, bool queued)
         showBar(bar, row);
     });
     connect(job, &core::Job::finished, this, [this, job, row] {
+        if (QWidget* open = row->question())  // aborted from the row instead of answered
+            removeBar(open);
         layout_->removeWidget(row);
         row->hide();
         row->deleteLater();

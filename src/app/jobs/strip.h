@@ -38,6 +38,8 @@ public:
     // A conflict or error question is open under the row: the job is
     // blocked, so the clock stops and the panel does not open on its own.
     void setWaiting(bool on) { waiting_ = on; }
+    // That question, while it has no answer.
+    QWidget* question() const { return waiting_ ? question_.data() : nullptr; }
 
 Q_SIGNALS:
     void startNowRequested();
@@ -55,6 +57,7 @@ private:
     QElapsedTimer runClock_;
     bool running_ = false;
     bool waiting_ = false;
+    QPointer<QWidget> question_;
     bool queued_ = false;
     bool autoOpened_ = false;
     qint64 activeMs_ = 0;  // running time less pauses and questions
