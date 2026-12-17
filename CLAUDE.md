@@ -101,6 +101,8 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Shift+F5 folder sync panel: compares the active tab with the other
   pane's by size, time and optional SHA-256; copies or trashes the
   checked differences through the job engine
+- Shift+F6 extracts the marked archives whole, one job each, into the other
+  pane's folder or one typed (made if missing); on an archive's right-click menu
 - Alt+F5 pack panel: the marked items into a new zip, tar.gz, tar.xz,
   tar.zst or 7z (name, level, this folder or the other pane's) by
   bsdtar in a child, with progress, conflict and abort like a copy
@@ -127,7 +129,9 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Backspace and Left go up; Right and Enter open the cursor folder;
   Enter on an archive (zip, tar.*, 7z, rar, iso, ...) opens it as a
   read-only folder listed by bsdtar in a child process, F5 extracts the
-  marked members to the other pane
+  marked members to the other pane. An encrypted one asks for its password in
+  the window; it lives in the tab while there, goes to the child by stdin, never
+  argv, and is never stored. 7z (optional) reads what bsdtar cannot decrypt
 - Ctrl+L edits the path (accepts remote URIs and admin:///path, root by
   polkit; an unmounted one is mounted, credentials asked in the window);
   Alt+F1 (Ctrl+G) go to folder, fuzzy over history by frecency; Ctrl+R reloads
@@ -191,7 +195,7 @@ src/core/             no widgets, GIO only, tested headless with QtTest
                       g_file_copy and g_file_move with a progress callback:
                       Pause blocks in it, Skip cancels the per-file
                       cancellable. A failed trash offers permanent delete.
-                      Extract and pack run bsdtar; attributes is chmod -R with
+                      Extract (unpack.cpp) and pack run bsdtar; attributes is chmod -R with
                       X. Each records what it did (undo.h); undo inverts it,
                       records the inverse (redo), trashes, asks before deleting
   monitor.cpp         coalesced: entries came or went, or one changed in place
@@ -199,6 +203,7 @@ src/core/             no widgets, GIO only, tested headless with QtTest
   mounts.cpp          volumes, mount, unmount; admin.cpp: admin:// past denials
   compare.cpp         folder sync engine: name, size, mtime, hash
   child.cpp           a program run for its output, killed on cancel
+  archive.cpp         bsdtar's listing; sevenzip.cpp: 7z's, when encrypted
 src/app/
   mainwindow*.cpp     tree, two panes, preview, keys; _jobs, _prompts, _session
   tree.cpp            QTreeView over a lazy model, folders only

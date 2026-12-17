@@ -42,6 +42,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBlock>
@@ -137,6 +138,9 @@ private Q_SLOTS:
     void warningsSayWhatCannotBeUndone();
     void queueBehindARunningJob();
     void extractAsksLikeACopy();
+    void extractWholeArchives();
+    void abortAtAQuestion();
+    void archivePasswords();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
     void videoHasSound();
@@ -248,6 +252,8 @@ void WindowTest::init()
     QVERIFY(QTest::qWaitForWindowActive(window_.get()));
     QTRY_COMPARE(left()->activeTab()->entryNames().size(), 3);
     QTRY_COMPARE(right()->activeTab()->entryNames().size(), 1);
+    // What a case writes next is seen only once the folders are watched (#133).
+    QTRY_VERIFY(left()->activeTab()->monitoring() && right()->activeTab()->monitoring());
     QTRY_VERIFY(left()->activeTab()->view()->hasFocus());
 }
 
@@ -1009,6 +1015,133 @@ void WindowTest::extractAsksLikeACopy()
     window_->execute(Command::Undo);
     QTRY_COMPARE(read(b_ + "/one.txt"), QByteArray("old one"));
     settle();
+}
+
+void WindowTest::extractWholeArchives()
+{
+    // Shift+F6 (#127): every marked archive into the other pane, one
+    // job each; on anything else it says so and asks nothing.
+    const auto pack = [&](const QString& archive, const QString& name) {
+        return QProcess::execute(QStringLiteral("bsdtar"), {QStringLiteral("-cf"), archive, QStringLiteral("-C"), a_, name}) == 0;
+    };
+    if (!pack(a_ + "/x.tar", QStringLiteral("one.txt")))
+        QSKIP("needs bsdtar");
+    QVERIFY(pack(a_ + "/y.tar", QStringLiteral("two.txt")));
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 5);
+    const auto press = [&] { QTest::keyClick(tab->view(), Qt::Key_F6, Qt::ShiftModifier); };
+    press();  // the cursor is on sub/
+    QVERIFY(!openPrompt());
+    QVERIFY(shows(left(), QStringLiteral("Only local archives")));
+
+    tab->markGlob(QStringLiteral("*.tar"), true);
+    press();
+    QTRY_VERIFY(openPrompt());
+    QCOMPARE(promptEdit()->text(), b_);
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFile::exists(b_ + "/one.txt") && QFile::exists(b_ + "/two.txt"));
+    settle();
+    QCOMPARE(tab->markedCount(), 0);
+    // One job each, so one undo each, the last first.
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
+    settle();
+    QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::abortAtAQuestion()
+{
+    // Abort on the row while its question is open: the question goes
+    // with the job and the strip with both.
+    write(b_ + "/one.txt", "old");
+    Tab* tab = left()->activeTab();
+    tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf("one.txt")), 0));
+    window_->execute(Command::Copy);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    buttonOf<QToolButton>(window_->findChild<JobRow*>(), QStringLiteral("Abort"))->click();
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    auto* log = window_->findChild<LogBar*>();  // what was skipped
+    QVERIFY(log);
+    QTRY_VERIFY(log->isVisible());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    QTRY_VERIFY(!window_->findChild<JobStrip*>()->isVisible());
+    QTRY_VERIFY(tab->view()->hasFocus());
+}
+
+void WindowTest::archivePasswords()
+{
+    // An archive with its names encrypted asks before it opens (#126),
+    // Esc goes back to the folder, and F5 inside does not ask again.
+    QProcess make;
+    make.setWorkingDirectory(a_);
+    make.setStandardOutputFile(QProcess::nullDevice());
+    make.start(QStringLiteral("7z"), {"a", "-ppw", "-mhe=on", "s.7z", "one.txt", "two.txt"});
+    if (!make.waitForFinished() || make.exitCode() != 0 || QStandardPaths::findExecutable("bsdtar").isEmpty())
+        QSKIP("needs bsdtar and 7z");
+    Tab* tab = left()->activeTab();
+    QTRY_COMPARE(tab->entryNames().size(), 4);
+    const auto bar = [&]() -> AuthBar* {
+        for (AuthBar* b : window_->findChildren<AuthBar*>())
+            if (b->isVisible())
+                return b;
+        return nullptr;
+    };
+    const auto answer = [&](const char* password) {
+        auto* edit = bar()->findChild<QLineEdit*>();
+        QCOMPARE(edit->echoMode(), QLineEdit::Password);
+        edit->setText(QString::fromLatin1(password));
+        QTest::keyClick(edit, Qt::Key_Return);
+    };
+    tab->navigate(loc(a_ + "/s.7z"));
+    QTRY_VERIFY(bar());
+    QVERIFY(shows(bar(), QStringLiteral("s.7z")));
+    // A session saved now brings the folder back, not the question.
+    QCOMPARE(left()->tabStates().first().uri, loc(a_).uri());
+    QCOMPARE(left()->tabStates().first().cursor, QStringLiteral("s.7z"));
+    QTest::keyClick(bar()->findChild<QLineEdit*>(), Qt::Key_Escape);
+    QTRY_COMPARE(tab->location(), loc(a_));
+    QTRY_COMPARE(tab->currentName(), QByteArray("s.7z"));
+    QVERIFY(!bar());
+
+    tab->navigate(loc(a_ + "/s.7z"));
+    QTRY_VERIFY(bar());
+    answer("no");
+    QTRY_VERIFY(bar() && shows(bar(), QStringLiteral("Wrong password")));
+    answer("pw");
+    QTRY_COMPARE(tab->entryNames().size(), 2);
+    QTRY_VERIFY(tab->view()->hasFocus());
+    window_->execute(Command::MarkAll);
+    window_->execute(Command::Copy);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFile::exists(b_ + "/one.txt") && QFile::exists(b_ + "/two.txt"));
+    settle();
+    QVERIFY(!bar());
+
+    // Contents only: it opens, the first F5 asks, the second does not.
+    QVERIFY(QFile::remove(b_ + "/one.txt") && QFile::remove(b_ + "/two.txt"));
+    QCOMPARE(QProcess::execute("bsdtar", {"-a", "-cf", a_ + "/z.zip", "--options", "zip:encryption=aes256", "--passphrase",
+                                          "pw", "-C", a_, "one.txt"}), 0);
+    tab->navigate(loc(a_ + "/z.zip"));
+    QVERIFY(tab->archivePassword().isEmpty());
+    QTRY_COMPARE(tab->entryNames().size(), 1);
+    for (const bool asks : {true, false}) {
+        window_->execute(Command::Copy);
+        QTRY_VERIFY(openPrompt());
+        QTest::keyClick(promptEdit(), Qt::Key_Return);
+        if (asks) {
+            QTRY_VERIFY(bar());
+            answer("pw");
+        }
+        QTRY_VERIFY(QFile::exists(b_ + "/one.txt"));
+        settle();
+        QVERIFY(!bar());
+        QVERIFY(QFile::remove(b_ + "/one.txt"));
+    }
+    tab->goUp();
+    QVERIFY(tab->archivePassword().isEmpty());
 }
 
 void WindowTest::previewZoom()

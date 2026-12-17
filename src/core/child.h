@@ -13,8 +13,14 @@
 
 typedef struct _GCancellable GCancellable;
 typedef struct _GSubprocess GSubprocess;
+typedef struct _GSubprocessLauncher GSubprocessLauncher;
 
 namespace core {
+
+// The children of this launcher get a session of their own: with no
+// terminal to open, a tool that wants a password reads its stdin and
+// cannot ask in the shell superfar was started from.
+void leaveTerminal(GSubprocessLauncher* launcher);
 
 class Child {
 public:
@@ -32,7 +38,12 @@ public:
         QString why(const char* tool, bool lastLineOnly = false) const;
     };
 
-    Child() = default;
+    // ownSession: see leaveTerminal(). Not for a player, say, which
+    // should go when Ctrl+C in that shell ends superfar.
+    explicit Child(bool ownSession = false)
+        : ownSession_(ownSession)
+    {
+    }
     ~Child() { cancel(); }
     Child(const Child&) = delete;
     Child& operator=(const Child&) = delete;
@@ -46,11 +57,15 @@ public:
     void run(const char* const* argv, std::function<void(const Result&)> done, const QByteArray* input = nullptr,
              const char* const* env = nullptr);
     void cancel();
+    // The same for a job's worker thread: returns when the program has
+    // ended, or has been killed because cancellable was cancelled.
+    static Result runBlocking(const char* const* argv, GCancellable* cancellable, const QByteArray* input = nullptr);
     bool running() const { return process_ != nullptr; }
 
 private:
     struct Call;
 
+    bool ownSession_;
     GCancellable* cancellable_ = nullptr;
     GSubprocess* process_ = nullptr;
 };

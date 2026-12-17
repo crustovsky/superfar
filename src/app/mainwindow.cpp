@@ -243,6 +243,7 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
         connect(tab, &Tab::undoable, this, [this](const QString& what, const core::UndoItem& item) {
             undo_.record({what, {item}});
         });
+        connect(tab, &Tab::archivePasswordNeeded, this, [this, tab](bool again) { askArchivePassword(tab, again); });
         connect(tab, &Tab::adminNeeded, this, [this, tab](const core::Location& dir) { offerAdmin(tab, dir); });
         connect(tab, &Tab::adminRenameNeeded, this, &MainWindow::offerAdminRename);
         connect(tab, &Tab::mountNeeded, this, [this, tab](const core::Location& dir) {
@@ -491,6 +492,9 @@ void MainWindow::execute(keymap::Command command)
         return;
     case Command::Pack:
         active_->openPack(otherPane()->activeTab()->location());
+        return;
+    case Command::Extract:
+        extractArchives();
         return;
     case Command::Trash:
         if (tree_->hasFocus() && tree_->currentPlace()) {

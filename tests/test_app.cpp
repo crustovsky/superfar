@@ -88,7 +88,7 @@ void AppTest::functionKeyLayers()
     using keymap::Command;
     const struct { Qt::KeyboardModifier mod; QStringList row; } layers[] = {
         {Qt::NoModifier, {"Help", "Rename", "View", "Edit", "Copy", "Move", "Mkdir", "Trash", "Menu", "Quit"}},
-        {Qt::ShiftModifier, {"About", "MultiRename", "OpenWith", "NewFile", "Sync", "-", "-", "DeletePermanent", "Undo", "Redo"}},
+        {Qt::ShiftModifier, {"About", "MultiRename", "OpenWith", "NewFile", "Sync", "Extract", "-", "DeletePermanent", "Undo", "Redo"}},
         {Qt::ControlModifier, {"HideLeft", "HideRight", "ToggleTree", "Preview", "ToggleSizes", "ToggleThumbnails",
                                "ToggleHidden", "Columns", "ToggleHighlight", "LockTab"}},
         {Qt::AltModifier, {"GoTo", "Properties", "OpenTerminal", "-", "Pack", "Bookmark", "Find", "InvertMarks", "MarkGlob", "UnmarkGlob"}},

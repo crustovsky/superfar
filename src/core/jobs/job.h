@@ -14,6 +14,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -96,6 +97,7 @@ public:
     void setConflictPolicy(ConflictAction action) { conflictPolicy_ = action; }
     void answerConflict(ConflictAction action, bool applyToAll);
     void answerError(ErrorAction action, bool applyToAll);
+    void answerPassword(const QByteArray& password);
 
     bool aborted() const { return aborted_; }
     bool done() const { return done_; }
@@ -117,6 +119,8 @@ Q_SIGNALS:
     void progress(const core::JobProgress& p);
     void conflict(const core::Conflict& c);
     void failure(const core::Failure& f);
+    // what is encrypted; again: the password given before was wrong.
+    void passwordNeeded(const QString& what, bool again);
     void finished();
 
 protected:
@@ -135,6 +139,8 @@ protected:
     // asked tells an answer given to this very question from a policy.
     ConflictAction askConflict(const Conflict& c, bool* asked = nullptr);
     ErrorAction askError(const Failure& f);
+    // Nothing when the job is aborted, or unattended: nobody is there.
+    std::optional<QByteArray> askPassword(const QString& what, bool again);
     void report(const JobProgress& p, bool force = false);
     void logSkip(const QString& path, const QString& message = QString());
     void record(UndoItem item);
@@ -168,6 +174,7 @@ private:
     ConflictAction conflictPolicy_ = ConflictAction::Ask;
     ErrorAction errorAnswer_ = ErrorAction::Skip;
     ErrorAction errorPolicy_ = ErrorAction::Ask;
+    QByteArray passwordAnswer_;
     GCancellable* current_ = nullptr;
     std::vector<LogEntry> log_;
     std::vector<UndoItem> undo_;

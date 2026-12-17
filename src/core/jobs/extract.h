@@ -6,15 +6,20 @@
 // undo knows every item. The staging folder is on the destination's
 // filesystem, so placing is a rename and the cost is the extraction.
 //
+// An encrypted zip is bsdtar's as well; what it cannot decrypt (7z, rar)
+// is run again through 7z (sevenzip.h).
+//
 // Members are paths inside the archive; stripComponents drops that many
 // leading folders so what sits in the current archive folder lands
-// directly in the destination. While bsdtar runs, Pause stops it, Abort
+// directly in the destination. No members means all of them; the archive
+// is then listed first, for the totals. A destination that is not there
+// is made, and undo takes it away as a whole. While bsdtar runs, Pause stops it, Abort
 // kills it, and Skip leaves out the member it was writing.
 #pragma once
 
 #include "core/jobs/job.h"
 
-typedef struct _GSubprocess GSubprocess;
+#include <QSet>
 
 namespace core {
 
@@ -29,21 +34,38 @@ public:
     // counted, from the listing: the totals of the progress bars.
     void setTotals(quint64 items, quint64 bytes);
 
+    // For an encrypted archive, when it is known already; else the job
+    // asks (passwordNeeded). Once it has ended, the one that opened it;
+    // empty when none did.
+    void setPassword(const QByteArray& password) { password_ = password; }
+    QByteArray workingPassword() const;
+
 protected:
     void run() override;
 
 private:
-    struct Unpack;
-    void unpack(const Location& staging, JobProgress& p);
+    friend struct Unpack;
+    bool scan(JobProgress& p);
+    bool wantPassword(bool again);
+    bool isMember(const QByteArray& path) const;
+    bool makeDestination();
+    void settleDestination();
+    Location unpack(const Location& staging, JobProgress& p);
     void place(const Location& staging, JobProgress& p);
     QString memberPath(const QByteArray& staged) const;
+    QByteArray prefix() const;
 
     Location archive_;
     std::vector<QByteArray> members_;
     Location dest_;
+    Location made_;  // the topmost folder made for the destination, if any
+    QSet<QByteArray> listed_;  // every path in the archive, when all are asked for
     int strip_;
     quint64 items_ = 0;
     quint64 bytes_ = 0;
+    QByteArray password_;
+    bool asked_ = false;  // whatever is asked next, an answer was no good
+    bool sevenZip_ = false;  // bsdtar cannot decrypt this one
 };
 
 } // namespace core

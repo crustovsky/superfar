@@ -18,6 +18,7 @@
 #include <QHash>
 #include <QIcon>
 #include <QSet>
+#include <functional>
 #include <vector>
 
 class QTimer;
@@ -93,6 +94,7 @@ public:
     int markedNotShown() const;  // marks on entries a filter keeps out of the list
     QSet<QByteArray> markedNames() const;
     std::vector<QByteArray> markedNamesInOrder() const;  // list order, hidden included
+    bool allMarked(const std::function<bool(const core::Entry&)>& test) const;
     void applyMarks(const QSet<QByteArray>& names);
 
     // A mode or owner change that already happened on disk: the row

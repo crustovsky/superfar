@@ -153,8 +153,12 @@ Preview::Preview(const Services& services, QWidget* parent)
                 if (gen == generation_)
                     showArchive(entries, dropped);
             });
+    connect(lister_, &core::ArchiveLister::passwordNeeded, this, [this](quint64 gen) {
+        if (gen == generation_)  // the preview never asks
+            addNote(tr("Encrypted"));
+    });
     connect(lister_, &core::ArchiveLister::failed, this, [this](quint64 gen, const QString& m) {
-        if (gen == generation_)  // no bsdtar, or an archive it cannot read (encrypted, damaged)
+        if (gen == generation_)  // no bsdtar, or an archive it cannot read (damaged)
             addNote(m);
     });
     connect(sizer_, &core::DirSizer::result, this,

@@ -2,6 +2,8 @@
 
 #include "core/gobject.h"
 
+#include <unistd.h>
+
 namespace core {
 
 namespace {
@@ -18,6 +20,11 @@ QByteArray takeBytes(GBytes* bytes)
 }
 
 } // namespace
+
+void leaveTerminal(GSubprocessLauncher* launcher)
+{
+    g_subprocess_launcher_set_child_setup(launcher, [](gpointer) { ::setsid(); }, nullptr, nullptr);
+}
 
 struct Child::Call {
     Child* self;
@@ -71,6 +78,8 @@ void Child::run(const char* const* argv, std::function<void(const Result&)> done
     cancel();
     GPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(static_cast<GSubprocessFlags>(
         G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE | (input ? G_SUBPROCESS_FLAGS_STDIN_PIPE : 0))));
+    if (ownSession_)
+        leaveTerminal(launcher.get());
     g_subprocess_launcher_setenv(launcher.get(), "LC_ALL", "C.UTF-8", TRUE);
     for (; env && env[0] && env[1]; env += 2)
         g_subprocess_launcher_setenv(launcher.get(), env[0], env[1], TRUE);
@@ -91,6 +100,39 @@ void Child::run(const char* const* argv, std::function<void(const Result&)> done
     g_subprocess_communicate_async(process, bytes, cancellable_, &Call::onDone, call);
     if (bytes)
         g_bytes_unref(bytes);
+}
+
+Child::Result Child::runBlocking(const char* const* argv, GCancellable* cancellable, const QByteArray* input)
+{
+    GPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(static_cast<GSubprocessFlags>(
+        G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE | (input ? G_SUBPROCESS_FLAGS_STDIN_PIPE : 0))));
+    leaveTerminal(launcher.get());
+    g_subprocess_launcher_setenv(launcher.get(), "LC_ALL", "C.UTF-8", TRUE);
+    Result r;
+    GError* error = nullptr;
+    GPtr<GSubprocess> process(g_subprocess_launcher_spawnv(launcher.get(), argv, &error));
+    if (!process) {
+        GErrorPtr err(error);
+        r.missing = g_error_matches(err.get(), G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
+        r.error = errorMessage(err.get());
+        return r;
+    }
+    r.spawned = true;
+    GBytes* out = nullptr;
+    GBytes* err = nullptr;
+    GBytes* bytes = input ? g_bytes_new(input->constData(), static_cast<gsize>(input->size())) : nullptr;
+    const bool ran = g_subprocess_communicate(process.get(), bytes, cancellable, &out, &err, &error);
+    if (bytes)
+        g_bytes_unref(bytes);
+    GErrorPtr gerr(error);
+    r.out = takeBytes(out);
+    r.err = takeBytes(err);
+    r.error = errorMessage(gerr.get());
+    if (!ran)
+        g_subprocess_force_exit(process.get());
+    g_subprocess_wait(process.get(), nullptr, nullptr);
+    r.ok = ran && g_subprocess_get_successful(process.get());
+    return r;
 }
 
 void Child::cancel()

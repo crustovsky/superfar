@@ -81,6 +81,7 @@ private Q_SLOTS:
     void ownerCompletion();
     void attributesEditor();
     void contextMenus();
+    void archiveMenu();
 
 private:
     // Runs go() and waits for the load it starts.
@@ -624,11 +625,58 @@ void TabTest::nameKeepsAFloor()
     QTRY_COMPARE(view->horizontalScrollBar()->maximum(), 0);
 }
 
+void TabTest::archiveMenu()
+{
+    // "Extract to" is on the menu when all it would act on is archives:
+    // by name, so empty files do.
+    using keymap::Command;
+    write(root_ + "/x.zip", "");
+    write(root_ + "/y.tar.gz", "");
+    QVERIFY(QDir().mkpath(root_ + "/folder.zip"));
+    Tab tab(services_);
+    tab.resize(600, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    ListView* view = tab.view();
+    auto rowOf = [&](const QString& name) {
+        for (int i = 0; i < view->model()->rowCount(); ++i)
+            if (view->model()->index(i, 0).data().toString() == name)
+                return view->model()->index(i, 0);
+        return QModelIndex();
+    };
+    auto offered = [&](const QString& name) {
+        const QPoint at = view->visualRect(rowOf(name)).center();
+        QContextMenuEvent event(QContextMenuEvent::Mouse, at, view->viewport()->mapToGlobal(at));
+        QCoreApplication::sendEvent(view->viewport(), &event);
+        bool found = false;
+        for (QMenu* m : view->findChildren<QMenu*>()) {
+            if (!m->isVisible())
+                continue;
+            for (const QAction* a : m->actions())
+                found = found || (a->data().isValid() && a->data().toInt() == int(Command::Extract));
+            m->close();
+        }
+        return found;
+    };
+    QVERIFY(offered("x.zip"));
+    QVERIFY(!offered("a.txt"));
+    QVERIFY(!offered("folder.zip"));
+    QVERIFY(!offered("sub"));
+    tab.markGlob(QStringLiteral("*.zip"), true);
+    tab.markGlob(QStringLiteral("*.gz"), true);
+    tab.markGlob(QStringLiteral("folder*"), false);
+    QCOMPARE(tab.markedCount(), 2);
+    QCOMPARE(tab.selectedArchives().size(), 2u);
+    QVERIFY(offered("a.txt"));  // the marks are what it acts on
+    tab.markGlob(QStringLiteral("a.txt"), true);
+    QVERIFY(!offered("x.zip"));
+}
+
 void TabTest::contextMenus()
 {
     using keymap::Command;
     // Every entry of every menu is a command with words to show, once.
-    for (menu::Context context : {menu::Context::Item, menu::Context::Folder, menu::Context::Tabs,
+    for (menu::Context context : {menu::Context::Item, menu::Context::Archive, menu::Context::Folder, menu::Context::Tabs,
                                   menu::Context::Tree, menu::Context::TreeMount}) {
         QSet<int> seen;
         const auto& entries = menu::contextEntries(context);

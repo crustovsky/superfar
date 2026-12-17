@@ -1,5 +1,7 @@
 #include "core/archive.h"
 
+#include "core/sevenzip.h"
+
 #include "core/gobject.h"
 
 #include <QDate>
@@ -113,6 +115,11 @@ QString bsdtarError(const GError* error)
     return errorMessage(error);
 }
 
+QString decryptProblem()
+{
+    return sevenzip::installed() ? QString() : sevenzip::notInstalled();
+}
+
 ArchiveSummary summarizeArchive(const std::vector<ArchiveEntry>& entries)
 {
     ArchiveSummary s;
@@ -140,6 +147,29 @@ ArchiveSummary summarizeArchive(const std::vector<ArchiveEntry>& entries)
     if (top.size() == 1 && folders.contains(*top.cbegin()))
         s.topFolder = *top.cbegin();
     return s;
+}
+
+bool cleanMemberPath(QByteArray& path, ArchiveDropped* dropped)
+{
+    while (path.endsWith('/'))
+        path.chop(1);
+    // What bsdtar does on extraction, so the listing shows what would
+    // land: leading slashes go, "./" goes, and a member that climbs
+    // out with ".." is refused, so it is not shown either.
+    if (path.startsWith('/') && dropped)
+        ++dropped->absolute;
+    while (path.startsWith('/'))
+        path = path.mid(1);
+    while (path.startsWith("./"))
+        path = path.mid(2);
+    if (path.isEmpty() || path == ".")
+        return false;
+    if (path == ".." || path.startsWith("../") || path.contains("/../") || path.endsWith("/..")) {
+        if (dropped)
+            ++dropped->climbing;
+        return false;
+    }
+    return true;
 }
 
 std::vector<ArchiveEntry> parseArchiveListing(const QByteArray& output, int currentYear, ArchiveDropped* dropped)
@@ -180,24 +210,8 @@ std::vector<ArchiveEntry> parseArchiveListing(const QByteArray& output, int curr
                 path = path.left(arrow);
         }
         path = unescapeName(path);
-        while (path.endsWith('/'))
-            path.chop(1);
-        // What bsdtar does on extraction, so the listing shows what would
-        // land: leading slashes go, "./" goes, and a member that climbs
-        // out with ".." is refused, so it is not shown either.
-        if (path.startsWith('/') && dropped)
-            ++dropped->absolute;
-        while (path.startsWith('/'))
-            path = path.mid(1);
-        while (path.startsWith("./"))
-            path = path.mid(2);
-        if (path.isEmpty() || path == ".")
+        if (!cleanMemberPath(path, dropped))
             continue;
-        if (path == ".." || path.startsWith("../") || path.contains("/../") || path.endsWith("/..")) {
-            if (dropped)
-                ++dropped->climbing;
-            continue;
-        }
         e.path = path;
         out.push_back(std::move(e));
     }
@@ -214,7 +228,7 @@ ArchiveLister::~ArchiveLister()
     cancel();
 }
 
-void ArchiveLister::start(const Location& archive, quint64 generation)
+void ArchiveLister::start(const Location& archive, quint64 generation, const QByteArray& password)
 {
     cancel();
     const QByteArray path = archive.path();
@@ -222,10 +236,32 @@ void ArchiveLister::start(const Location& archive, quint64 generation)
         Q_EMIT failed(generation, QStringLiteral("archives open from local files only"));
         return;
     }
+    if (!password.isEmpty()) {
+        const sevenzip::Args args = sevenzip::listArgs(path);
+        const QByteArray line = password + '\n';
+        child_.run(args.argv(), [this, generation](const Child::Result& r) {
+            if (!r.spawned) {
+                Q_EMIT failed(generation, r.missing ? sevenzip::notInstalled() : r.error);
+            } else if (sevenzip::wrongPassword(r.out + r.err)) {
+                Q_EMIT passwordNeeded(generation, true);
+            } else if (!r.ok) {
+                Q_EMIT failed(generation, r.why("7z"));
+            } else {
+                ArchiveDropped dropped;
+                std::vector<ArchiveEntry> entries = sevenzip::parseListing(r.out, &dropped);
+                Q_EMIT listed(generation, std::move(entries), dropped);
+            }
+        }, &line);
+        return;
+    }
     const char* argv[] = {"bsdtar", "-tvf", path.constData(), nullptr};
     child_.run(argv, [this, generation](const Child::Result& r) {
         if (!r.spawned) {
             Q_EMIT failed(generation, r.missing ? notInstalled() : r.error);
+            return;
+        }
+        if (!r.ok && sevenzip::saysEncrypted(r.err)) {
+            Q_EMIT passwordNeeded(generation, false);
             return;
         }
         if (!r.ok) {

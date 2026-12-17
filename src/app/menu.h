@@ -22,6 +22,7 @@ void build(QMenuBar* bar, std::function<void(keymap::Command)> run);
 // What a right click was on.
 enum class Context {
     Item,       // a row of the list: the marked items, or that row
+    Archive,    // the same, when all of them are archives
     Folder,     // the list's empty space: the folder itself
     Tabs,       // a tab of the strip
     Tree,       // a folder of the tree

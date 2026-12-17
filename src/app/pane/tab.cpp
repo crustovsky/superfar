@@ -54,6 +54,7 @@ Tab::Tab(const Services& services, QWidget* parent)
     connect(finder_, &core::Finder::matches, this, &Tab::onBatch);
     connect(finder_, &core::Finder::finished, this, &Tab::onSearchFinished);
     connect(lister_, &core::ArchiveLister::listed, this, &Tab::onArchiveListed);
+    connect(lister_, &core::ArchiveLister::passwordNeeded, this, &Tab::onPasswordNeeded);
     connect(lister_, &core::ArchiveLister::failed, this, [this](quint64 gen, const QString& m) {
         if (gen == generation_)
             Q_EMIT statusChanged(m, QString());
@@ -64,6 +65,7 @@ Tab::Tab(const Services& services, QWidget* parent)
     connect(model_, &ListModel::marksChanged, this, &Tab::updateStatus);
     connect(view_, &QAbstractItemView::activated, this, &Tab::activate);
     connect(view_, &ListView::commandRequested, this, &Tab::commandRequested);
+    view_->setArchiveCheck([this] { return !selectedArchives().empty(); });
     connect(view_, &ListView::textTyped, this, &Tab::typed);
     connect(view_, &ListView::cursorMoved, this, [this] {
         Q_EMIT cursorChanged(cursorLocation());
@@ -238,6 +240,8 @@ void Tab::load(const core::Location& dir)
     archive_ = core::Location();
     archiveDir_.clear();
     archiveEntries_.clear();
+    archivePassword_.clear();
+    namesEncrypted_ = false;
     monitor_->stop();
     location_ = dir;
     spaceText_.clear();

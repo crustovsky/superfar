@@ -51,6 +51,7 @@ private:
     void toggleTree();
     void showTree();
     void startTransfer(bool move);
+    void extractArchives();  // Shift+F6: whole archives, one job each
     void promptMkdir();
     void confirmRemove(bool permanent);
     // source is the tab whose marks the job spends, if it is still there
@@ -72,6 +73,8 @@ private:
     // rename the item, as administrator.
     void offerAdmin(Tab* tab, const core::Location& dir);
     void offerAdminRename(const core::Location& file, const QString& newName, const QString& error);
+    // The archive a tab is opening has its names encrypted.
+    void askArchivePassword(Tab* tab, bool again);
     void promptGlob(bool on);
     void chooseColumns();
     void openWith();

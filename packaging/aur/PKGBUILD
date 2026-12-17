@@ -1,6 +1,6 @@
 # Maintainer: Michal Skorupka <michal@skorupka.me>
 pkgname=superfar
-pkgver=0.9.8
+pkgver=0.9.9
 pkgrel=1
 pkgdesc="Dual-pane file manager: Directory Opus workflow, Thunar weight, FAR-style function keys"
 arch=('x86_64' 'aarch64')
@@ -10,6 +10,7 @@ depends=('qt6-base' 'glib2' 'glycin' 'hicolor-icon-theme')
 makedepends=('cmake' 'ninja' 'pkgconf')
 optdepends=('gvfs: trash, mounts, network shares, administrator access'
             'libarchive: open archives as folders, pack into them'
+            '7zip: open encrypted 7z and rar archives'
             'tumbler: thumbnails and media previews'
             'poppler: PDF pages in the preview'
             'ffmpeg: video and audio in the preview, with sound'

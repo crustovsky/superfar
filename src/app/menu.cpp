@@ -5,6 +5,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPoint>
+#include <algorithm>
 
 namespace menu {
 
@@ -29,6 +30,7 @@ const std::vector<Group>& groups()
             {Command::Edit, "&Edit"}, {Command::Preview, "&Preview"}, {Command::Properties, "P&roperties"},
             {Command::None, ""},
             {Command::Copy, "&Copy"}, {Command::Move, "&Move"}, {Command::Pack, "Pac&k into an archive"},
+            {Command::Extract, "E&xtract to"},
             {Command::Rename, "Re&name"},
             {Command::MultiRename, "Multi-rename"}, {Command::Mkdir, "New &folder"}, {Command::NewFile, "New f&ile"},
             {Command::Trash, "&Trash"}, {Command::DeletePermanent, "&Delete permanently"},
@@ -99,6 +101,11 @@ const std::vector<Entry>& contextEntries(Context context)
         {Command::None},
         {Command::Properties},
     };
+    static const std::vector<Entry> archive = [] {
+        std::vector<Entry> entries = item;
+        entries.insert(std::ranges::find(entries, Command::Pack, &Entry::command) + 1, {Command::Extract});
+        return entries;
+    }();
     static const std::vector<Entry> folder = {
         {Command::Mkdir}, {Command::NewFile}, {Command::Paste},
         {Command::None},
@@ -123,6 +130,7 @@ const std::vector<Entry>& contextEntries(Context context)
     };
     switch (context) {
     case Context::Item: return item;
+    case Context::Archive: return archive;
     case Context::Folder: return folder;
     case Context::Tabs: return tabs;
     case Context::Tree: return tree;

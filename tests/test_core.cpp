@@ -3,6 +3,7 @@
 #include "core/apps.h"
 #include "core/audio.h"
 #include "core/archive.h"
+#include "core/sevenzip.h"
 #include "core/bookmarks.h"
 #include "core/child.h"
 #include "core/compare.h"
@@ -94,6 +95,7 @@ private Q_SLOTS:
     void renameRules();
     void compareTrees();
     void archiveListing();
+    void sevenZipListing();
     void pdfPages();
     void videoFrames();
     void audioProbeAndPlay();
@@ -1339,6 +1341,37 @@ void CoreTest::textTypes()
                           "application/vnd.oasis.opendocument.text", "application/zip", "application/pdf",
                           "application/octet-stream", "image/png"})
         QVERIFY2(!core::isTextType(QString::fromLatin1(t)), t);
+}
+
+void CoreTest::sevenZipListing()
+{
+    // The prompt it printed first, an empty folder, a file with the x
+    // bit, a link, Windows attributes, and two that point outside.
+    const QByteArray sample =
+        "\nEnter password:\nPath = t\nSize = 0\nModified = 2026-12-17 20:25:53.7000453\nAttributes = D drwxr-xr-x\nEncrypted = -\n\n"
+        "Path = t/a = b.txt\nSize = 12\nModified = 2026-12-17 20:25:53\nAttributes = A -rwxr-xr-x\nEncrypted = +\n\n"
+        "Path = t/link\nSize = 3\nModified = \nAttributes = A lrwxrwxrwx\n\n"
+        "Path = win\nFolder = +\nSize = \nAttributes = D\n\n"
+        "Path = /abs.txt\nSize = 1\n\nPath = ../up.txt\nSize = 1\n";
+    core::ArchiveDropped dropped;
+    const auto entries = core::sevenzip::parseListing(sample, &dropped);
+    QCOMPARE(entries.size(), 5u);
+    QVERIFY(entries[0].isDir);
+    QCOMPARE(entries[1].path, QByteArray("t/a = b.txt"));
+    QCOMPARE(entries[1].size, 12u);
+    QVERIFY(entries[1].executable && !entries[1].isDir);
+    QCOMPARE(QDateTime::fromSecsSinceEpoch(entries[1].modified).date(), QDate(2026, 12, 17));
+    QVERIFY(entries[2].symlink);
+    QVERIFY(entries[3].isDir);
+    QCOMPARE(entries[4].path, QByteArray("abs.txt"));
+    QCOMPARE(dropped.absolute, 1);
+    QCOMPARE(dropped.climbing, 1);
+    QVERIFY(core::sevenzip::parseListing("junk\n\n = \nSize = 3\n").empty());
+
+    // A child that never reads what it is sent does no harm.
+    const char* argv[] = {"true", nullptr};
+    const QByteArray input(1 << 20, 'x');
+    QVERIFY(core::Child::runBlocking(argv, nullptr, &input).spawned);
 }
 
 void CoreTest::archiveListing()

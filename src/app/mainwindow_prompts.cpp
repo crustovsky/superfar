@@ -166,6 +166,22 @@ void MainWindow::chooseColumns()
     });
 }
 
+void MainWindow::askArchivePassword(Tab* tab, bool again)
+{
+    const core::Location archive = tab->archiveFile();
+    AuthBar* bar = strip_->archivePassword(archive.displayName(), again);
+    // The tab may have gone elsewhere, or closed, before the answer.
+    connect(bar, &AuthBar::answered, this,
+            [tab = QPointer<Tab>(tab), archive](const QString&, const QString&, const QString& password) {
+                if (tab && tab->archiveFile() == archive)
+                    tab->openArchive(password.toUtf8());
+            });
+    connect(bar, &AuthBar::rejected, this, [tab = QPointer<Tab>(tab), archive] {
+        if (tab && tab->archiveFile() == archive)
+            tab->leaveArchive();
+    });
+}
+
 void MainWindow::openWith()
 {
     Tab* tab = active_->activeTab();

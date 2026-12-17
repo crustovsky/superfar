@@ -327,7 +327,10 @@ void ListView::contextMenuEvent(QContextMenuEvent* event)
     }
     const QPoint at = byKey && index.isValid() ? viewport()->mapToGlobal(visualRect(index).center())
                                                : event->globalPos();
-    menu::popup(this, index.isValid() ? menu::Context::Item : menu::Context::Folder, title, at,
+    const menu::Context context = !index.isValid() ? menu::Context::Folder
+        : onlyArchives_ && onlyArchives_()         ? menu::Context::Archive
+                                                   : menu::Context::Item;
+    menu::popup(this, context, title, at,
                 [this](keymap::Command command) { Q_EMIT commandRequested(command); });
     event->accept();
 }
