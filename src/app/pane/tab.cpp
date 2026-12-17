@@ -134,6 +134,7 @@ void Tab::onSearchFinished(quint64 generation, quint64 scanned)
 {
     if (generation != generation_)
         return;
+    keepWhatWasDone();
     model_->finishLoad();
     restoreMarks();
     placeCursor();
@@ -381,6 +382,7 @@ void Tab::onFinished(quint64 generation)
 {
     if (generation != generation_)
         return;
+    keepWhatWasDone();
     model_->finishLoad();
     restoreMarks();
     placeCursor();
