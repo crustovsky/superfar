@@ -119,7 +119,7 @@ void Unpack::follow()
     GCancellable* item = job.beginItem();
     char chunk[16384];
     for (;;) {
-        if (job.isAborted() || encrypted_ || wrongPassword_ || givenUp_) {
+        if (job.isAborted() || encrypted_ || wrongPassword_ || doubtful_ || givenUp_) {
             g_subprocess_force_exit(proc_.get());
             break;
         }
@@ -188,6 +188,7 @@ void Unpack::tarLine(const QByteArray& line)
             failed(name.left(colon), name.mid(colon + 2));
         else
             named(name);
+        proved_ = proved_ || prompted_;
         return;
     }
     const QByteArray text = line.mid(line.indexOf(": ") + 2);
@@ -256,6 +257,10 @@ void Unpack::failed(const QByteArray& name, const QByteArray& reason)
         encrypted_ = true;
         return;
     }
+    if (!sevenZip_ && prompted_ && !proved_) {
+        doubtful_ = true;
+        return;
+    }
     failures_.emplace_back(job.memberPath(name), QString::fromUtf8(reason));
     if (sevenZip_ || prompted_)
         spoilt_.push_back(name);
@@ -311,6 +316,7 @@ bool Unpack::answerPrompt()
     prompted_ = true;
     if ((again || job.password_.isEmpty()) && !job.wantPassword(again))
         return false;
+    proved_ = trusted_;
     send(job.password_);
     return true;
 }

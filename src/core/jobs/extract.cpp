@@ -192,16 +192,25 @@ void ExtractJob::settleDestination()
 // in the destination; invalid when nothing is to be placed.
 Location ExtractJob::unpack(const Location& staging, JobProgress& p)
 {
-    if (!sevenZip_) {
+    for (bool trusted = false; !sevenZip_;) {
         Unpack u(*this, p, staging, false);
+        if (trusted)
+            u.trustPassword();
         if (!u.run())
             return {};
-        if (!u.encrypted()) {
+        if (!u.encrypted() && !u.doubtful()) {
             u.close();
             return staging;
         }
-        // Not something bsdtar can decrypt: 7z starts over.
-        sevenZip_ = true;
+        if (u.doubtful()) {
+            // Asked once more; the same answer is the right one.
+            const QByteArray before = password_;
+            if (!wantPassword(true))
+                return {};
+            trusted = password_ == before;
+        }
+        // What bsdtar cannot decrypt 7z starts over.
+        sevenZip_ = u.encrypted();
         emptyTree(staging.gfile());
     }
     if (!sevenzip::installed()) {

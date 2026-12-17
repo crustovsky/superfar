@@ -252,6 +252,8 @@ void WindowTest::init()
     QVERIFY(QTest::qWaitForWindowActive(window_.get()));
     QTRY_COMPARE(left()->activeTab()->entryNames().size(), 3);
     QTRY_COMPARE(right()->activeTab()->entryNames().size(), 1);
+    // What a case writes next is seen only once the folders are watched (#133).
+    QTRY_VERIFY(left()->activeTab()->monitoring() && right()->activeTab()->monitoring());
     QTRY_VERIFY(left()->activeTab()->view()->hasFocus());
 }
 
@@ -1060,8 +1062,10 @@ void WindowTest::abortAtAQuestion()
     QTRY_VERIFY(window_->findChild<ConflictBar*>());
     buttonOf<QToolButton>(window_->findChild<JobRow*>(), QStringLiteral("Abort"))->click();
     QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
-    if (auto* log = window_->findChild<LogBar*>(); log && log->isVisible())
-        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    auto* log = window_->findChild<LogBar*>();  // what was skipped
+    QVERIFY(log);
+    QTRY_VERIFY(log->isVisible());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
     QTRY_VERIFY(!window_->findChild<JobStrip*>()->isVisible());
     QTRY_VERIFY(tab->view()->hasFocus());
 }
