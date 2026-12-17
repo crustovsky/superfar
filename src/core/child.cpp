@@ -2,6 +2,9 @@
 
 #include "core/gobject.h"
 
+#include <cerrno>
+
+#include <sys/mman.h>
 #include <unistd.h>
 
 namespace core {
@@ -17,6 +20,27 @@ QByteArray takeBytes(GBytes* bytes)
     QByteArray out(data, static_cast<qsizetype>(n));
     g_bytes_unref(bytes);
     return out;
+}
+
+// The input is a file in memory, whole before the child starts. Through
+// a pipe a child that exits without reading it fails the write, and GIO
+// then drops the output and leaks its readers.
+bool giveInput(GSubprocessLauncher* launcher, const QByteArray& input)
+{
+    const int fd = ::memfd_create("input", MFD_CLOEXEC);
+    if (fd < 0)
+        return false;
+    for (qsizetype at = 0; at < input.size();) {
+        const ssize_t n = ::write(fd, input.constData() + at, static_cast<size_t>(input.size() - at));
+        if (n <= 0) {
+            ::close(fd);
+            return false;
+        }
+        at += n;
+    }
+    ::lseek(fd, 0, SEEK_SET);
+    g_subprocess_launcher_take_stdin_fd(launcher, fd);
+    return true;
 }
 
 } // namespace
@@ -77,12 +101,18 @@ void Child::run(const char* const* argv, std::function<void(const Result&)> done
 {
     cancel();
     GPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(static_cast<GSubprocessFlags>(
-        G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE | (input ? G_SUBPROCESS_FLAGS_STDIN_PIPE : 0))));
+        G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE)));
     if (ownSession_)
         leaveTerminal(launcher.get());
     g_subprocess_launcher_setenv(launcher.get(), "LC_ALL", "C.UTF-8", TRUE);
     for (; env && env[0] && env[1]; env += 2)
         g_subprocess_launcher_setenv(launcher.get(), env[0], env[1], TRUE);
+    if (input && !giveInput(launcher.get(), *input)) {
+        Result r;
+        r.error = QString::fromLocal8Bit(g_strerror(errno));
+        done(r);
+        return;
+    }
     GError* error = nullptr;
     GSubprocess* process = g_subprocess_launcher_spawnv(launcher.get(), argv, &error);
     if (!process) {
@@ -96,19 +126,20 @@ void Child::run(const char* const* argv, std::function<void(const Result&)> done
     process_ = process;
     cancellable_ = g_cancellable_new();
     auto* call = new Call{this, GPtr<GCancellable>(G_CANCELLABLE(g_object_ref(cancellable_))), std::move(done)};
-    GBytes* bytes = input ? g_bytes_new(input->constData(), static_cast<gsize>(input->size())) : nullptr;
-    g_subprocess_communicate_async(process, bytes, cancellable_, &Call::onDone, call);
-    if (bytes)
-        g_bytes_unref(bytes);
+    g_subprocess_communicate_async(process, nullptr, cancellable_, &Call::onDone, call);
 }
 
 Child::Result Child::runBlocking(const char* const* argv, GCancellable* cancellable, const QByteArray* input)
 {
     GPtr<GSubprocessLauncher> launcher(g_subprocess_launcher_new(static_cast<GSubprocessFlags>(
-        G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE | (input ? G_SUBPROCESS_FLAGS_STDIN_PIPE : 0))));
+        G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE)));
     leaveTerminal(launcher.get());
     g_subprocess_launcher_setenv(launcher.get(), "LC_ALL", "C.UTF-8", TRUE);
     Result r;
+    if (input && !giveInput(launcher.get(), *input)) {
+        r.error = QString::fromLocal8Bit(g_strerror(errno));
+        return r;
+    }
     GError* error = nullptr;
     GPtr<GSubprocess> process(g_subprocess_launcher_spawnv(launcher.get(), argv, &error));
     if (!process) {
@@ -120,10 +151,7 @@ Child::Result Child::runBlocking(const char* const* argv, GCancellable* cancella
     r.spawned = true;
     GBytes* out = nullptr;
     GBytes* err = nullptr;
-    GBytes* bytes = input ? g_bytes_new(input->constData(), static_cast<gsize>(input->size())) : nullptr;
-    const bool ran = g_subprocess_communicate(process.get(), bytes, cancellable, &out, &err, &error);
-    if (bytes)
-        g_bytes_unref(bytes);
+    const bool ran = g_subprocess_communicate(process.get(), nullptr, cancellable, &out, &err, &error);
     GErrorPtr gerr(error);
     r.out = takeBytes(out);
     r.err = takeBytes(err);

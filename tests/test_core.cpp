@@ -96,6 +96,7 @@ private Q_SLOTS:
     void compareTrees();
     void archiveListing();
     void sevenZipListing();
+    void childInput();
     void pdfPages();
     void videoFrames();
     void audioProbeAndPlay();
@@ -1368,10 +1369,21 @@ void CoreTest::sevenZipListing()
     QCOMPARE(dropped.climbing, 1);
     QVERIFY(core::sevenzip::parseListing("junk\n\n = \nSize = 3\n").empty());
 
-    // A child that never reads what it is sent does no harm.
-    const char* argv[] = {"true", nullptr};
-    const QByteArray input(1 << 20, 'x');
-    QVERIFY(core::Child::runBlocking(argv, nullptr, &input).spawned);
+}
+
+void CoreTest::childInput()
+{
+    // A child that exits without reading its input has not failed. More
+    // than a pipe holds: the writer would always be caught out.
+    const QByteArray large(1 << 20, 'x');
+    const char* ignores[] = {"echo", "done", nullptr};
+    for (int i = 0; i < 20; ++i) {
+        const auto r = core::Child::runBlocking(ignores, nullptr, &large);
+        QVERIFY2(r.ok && r.out == "done\n", qPrintable(QString::number(i) + QLatin1Char(' ') + r.error));
+    }
+    // One that reads gets all of it.
+    const char* reads[] = {"cat", nullptr};
+    QCOMPARE(core::Child::runBlocking(reads, nullptr, &large).out, large);
 }
 
 void CoreTest::archiveListing()
