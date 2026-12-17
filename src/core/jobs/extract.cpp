@@ -137,7 +137,8 @@ bool ExtractJob::scan(JobProgress& p)
 // Asks, and keeps the answer. False when there is none to be had.
 bool ExtractJob::wantPassword(bool again)
 {
-    const std::optional<QByteArray> answer = askPassword(archive_.displayName(), again);
+    const std::optional<QByteArray> answer = askPassword(archive_.displayName(), again || asked_);
+    asked_ = true;
     if (answer) {
         password_ = *answer;
         return true;

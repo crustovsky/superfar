@@ -64,6 +64,7 @@ private:
     quint64 items_ = 0;
     quint64 bytes_ = 0;
     QByteArray password_;
+    bool asked_ = false;  // whatever is asked next, an answer was no good
     bool sevenZip_ = false;  // bsdtar cannot decrypt this one
 };
 

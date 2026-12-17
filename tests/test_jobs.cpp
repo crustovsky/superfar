@@ -1454,9 +1454,11 @@ void JobsTest::wrongPasswordTheZipTakes()
             wrong = n;
     QVERIFY(!wrong.isEmpty());
     QVERIFY(QDir().mkpath(tmp.path() + "/out"));
-    QList<QByteArray> answers = {wrong.toLatin1(), "pw"};
+    QList<QByteArray> answers = {wrong.toLatin1(), "", "pw"};
+    QList<bool> again;
     core::ExtractJob job(loc(zip), {}, loc(tmp.path() + "/out"), 0);
-    connect(&job, &core::Job::passwordNeeded, &job, [&] {
+    connect(&job, &core::Job::passwordNeeded, &job, [&](const QString&, bool a) {
+        again << a;
         if (answers.isEmpty())
             job.abort();
         else
@@ -1464,6 +1466,7 @@ void JobsTest::wrongPasswordTheZipTakes()
     });
     runJob(job);
     QVERIFY(answers.isEmpty());
+    QCOMPARE(again, QList<bool>({false, true, true}));
     QVERIFY2(job.log().empty(), qPrintable(job.log().empty() ? QString() : job.log().front().message));
     QCOMPARE(read(tmp.path() + "/out/x.txt"), QByteArray(300, 'x'));
     QCOMPARE(read(tmp.path() + "/out/y.txt"), QByteArray(300, 'y'));
