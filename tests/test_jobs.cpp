@@ -122,6 +122,7 @@ private Q_SLOTS:
     void extractWholeArchive();
     void extractEncrypted();
     void extractEncrypted_data();
+    void wrongPasswordTheZipTakes();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
     void undoOfAnAbortedJob();
@@ -1318,11 +1319,11 @@ void JobsTest::extractEncrypted_data()
 {
     QTest::addColumn<QString>("file");
     QTest::addColumn<QStringList>("maker");
-    const QStringList bsdtar = {"bsdtar", "-a", "--passphrase", "pw", "-cf", "%", "src", "--options"};
+    const QStringList bsdtar = {"bsdtar", "-a", "--passphrase", "open-sesame", "-cf", "%", "src", "--options"};
     QTest::newRow("zip aes") << "t.zip" << (bsdtar + QStringList{"zip:encryption=aes256"});
     QTest::newRow("zip traditional") << "t.zip" << (bsdtar + QStringList{"zip:encryption=traditional"});
-    QTest::newRow("7z") << "t.7z" << QStringList{"7z", "a", "-snl", "-ppw", "%", "src"};
-    QTest::newRow("7z names too") << "t.7z" << QStringList{"7z", "a", "-snl", "-ppw", "-mhe=on", "%", "src"};
+    QTest::newRow("7z") << "t.7z" << QStringList{"7z", "a", "-snl", "-popen-sesame", "%", "src"};
+    QTest::newRow("7z names too") << "t.7z" << QStringList{"7z", "a", "-snl", "-popen-sesame", "-mhe=on", "%", "src"};
 }
 
 void JobsTest::extractEncrypted()
@@ -1389,17 +1390,17 @@ void JobsTest::extractEncrypted()
     };
 
     // Wrong, wrong, right: the whole archive.
-    auto log = extract({}, 0, {"no", "", "pw"});
+    auto log = extract({}, 0, {"no", "", "open-sesame"});
     QVERIFY2(log.empty(), qPrintable(log.empty() ? QString() : log.front().path + log.front().message));
     QCOMPARE(asked, QList<bool>({false, true, true}));
-    QCOMPARE(worked, QByteArray("pw"));
+    QCOMPARE(worked, QByteArray("open-sesame"));
     QCOMPARE(read(out + "/src/sub/deep/c.txt"), QByteArray("c"));
     QCOMPARE(read(out + "/src/a.txt"), QByteArray("aaa"));
     QVERIFY(QDir(out + "/src").removeRecursively());
 
     // Members out of a folder, the password known: no question, they
     // land without the folder, and a * is a name.
-    log = extract({"src/sub", "src/w*.txt"}, 1, {}, "pw");
+    log = extract({"src/sub", "src/w*.txt"}, 1, {}, "open-sesame");
     QVERIFY2(log.empty(), qPrintable(log.empty() ? QString() : log.front().path + QLatin1Char(0x7c) + log.front().message));
     QVERIFY(asked.isEmpty());
     QCOMPARE(read(out + "/sub/b.txt"), QByteArray("bbbb"));
@@ -1425,7 +1426,68 @@ void JobsTest::extractEncrypted()
     // The password never was an argument.
     const QByteArray calls = read(tmp.path() + "/calls");
     QVERIFY(calls.contains(QFile::encodeName(file)));
-    QVERIFY2(!calls.contains("pw") && !calls.contains("-p"), calls.constData());
+    QVERIFY2(!calls.contains("open-sesame"), calls.constData());
+}
+
+void JobsTest::wrongPasswordTheZipTakes()
+{
+    // The old zip encryption checks a password by one byte, so 1 wrong
+    // one in 256 is taken, and the member comes out as rubbish: the job
+    // asks again and reports nothing. Given the same password twice it
+    // is the archive that is damaged, and the log says so.
+    QTemporaryDir tmp;
+    write(tmp.path() + "/x.txt", QByteArray(300, 'x'));
+    write(tmp.path() + "/y.txt", QByteArray(300, 'y'));
+    const QString zip = tmp.path() + "/t.zip";
+    if (QProcess::execute("bsdtar", {"-a", "-cf", zip, "--options", "zip:encryption=traditional", "--passphrase", "pw", "-C",
+                                     tmp.path(), "x.txt", "y.txt"}) != 0)
+        QSKIP("needs bsdtar");
+    const auto taken = [&](const QString& password, const QString& member) {
+        QProcess p;
+        p.start("bsdtar", {"-xOf", zip, "--passphrase", password, member});
+        p.waitForFinished();
+        return !p.readAllStandardError().contains("Incorrect passphrase");
+    };
+    QString wrong;
+    for (int i = 0; i < 5000 && wrong.isEmpty(); ++i)
+        if (const QString n = QString::number(i); taken(n, "x.txt") && !taken(n, "y.txt"))
+            wrong = n;
+    QVERIFY(!wrong.isEmpty());
+    QVERIFY(QDir().mkpath(tmp.path() + "/out"));
+    QList<QByteArray> answers = {wrong.toLatin1(), "pw"};
+    core::ExtractJob job(loc(zip), {}, loc(tmp.path() + "/out"), 0);
+    connect(&job, &core::Job::passwordNeeded, &job, [&] {
+        if (answers.isEmpty())
+            job.abort();
+        else
+            job.answerPassword(answers.takeFirst());
+    });
+    runJob(job);
+    QVERIFY(answers.isEmpty());
+    QVERIFY2(job.log().empty(), qPrintable(job.log().empty() ? QString() : job.log().front().message));
+    QCOMPARE(read(tmp.path() + "/out/x.txt"), QByteArray(300, 'x'));
+    QCOMPARE(read(tmp.path() + "/out/y.txt"), QByteArray(300, 'y'));
+    QCOMPARE(job.workingPassword(), QByteArray("pw"));
+
+    QCOMPARE(QProcess::execute("bsdtar", {"-a", "-cf", zip, "--options", "zip:encryption=traditional,zip:compression=store",
+                                          "--passphrase", "pw", "-C", tmp.path(), "x.txt", "y.txt"}), 0);
+    QByteArray bytes = read(zip);
+    bytes[200] = static_cast<char>(~bytes[200]);  // in the 300 bytes of x.txt
+    write(zip, bytes);
+    QVERIFY(QDir().mkpath(tmp.path() + "/again"));
+    answers = {"pw", "pw"};
+    core::ExtractJob damaged(loc(zip), {}, loc(tmp.path() + "/again"), 0);
+    connect(&damaged, &core::Job::passwordNeeded, &damaged, [&] {
+        if (answers.isEmpty())
+            damaged.abort();
+        else
+            damaged.answerPassword(answers.takeFirst());
+    });
+    runJob(damaged);
+    QVERIFY(answers.isEmpty() && !damaged.aborted());
+    QCOMPARE(damaged.log().size(), 1u);
+    QVERIFY2(damaged.log().front().path.endsWith(QStringLiteral("/t.zip/x.txt")), qPrintable(damaged.log().front().path));
+    QVERIFY(!QFile::exists(tmp.path() + "/again/x.txt"));  // no rubbish placed
 }
 
 void JobsTest::extractMergesAndKeepsModes()

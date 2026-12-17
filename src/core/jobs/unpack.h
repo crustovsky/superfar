@@ -27,6 +27,12 @@ struct Unpack {
 
     // bsdtar met something it cannot decrypt.
     bool encrypted() const { return encrypted_; }
+    // bsdtar took the password, and the first member it decrypted is
+    // rubbish. The old zip encryption checks one byte, so it takes 1
+    // wrong password in 256; or the archive is damaged.
+    bool doubtful() const { return doubtful_; }
+    // The user stands by the password: failures are damage.
+    void trustPassword() { proved_ = trusted_ = true; }
     // 7z did not get in with the password it was given.
     bool wrongPassword() const { return wrongPassword_; }
     // The folder whose contents belong in the destination. 7z cannot
@@ -73,6 +79,9 @@ private:
     bool prompted_ = false;
     bool encrypted_ = false;
     bool wrongPassword_ = false;
+    bool doubtful_ = false;
+    bool trusted_ = false;
+    bool proved_ = false;  // a member came out whole with this password
     bool givenUp_ = false;  // a password was wanted and there is none
 };
 
