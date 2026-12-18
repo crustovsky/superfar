@@ -21,9 +21,9 @@ These are the product. When in doubt, they win.
 2. **Tabs per pane.** A tab owns its folder, sort, filter, selection
    and cursor. Tabs are restored on start.
 3. **The active pane is unmistakable.** Each pane has its own path bar,
-   tab strip (at the bottom, Opus style) and status line. The active pane gets an accent border and
-   highlighted path bar; the inactive pane shows its cursor as an outline
-   only. Never one shared path bar.
+   tab strip (at the bottom, Opus style) and status line. The active pane
+   gets an accent border and highlighted path bar; the inactive pane shows
+   its cursor as an outline only. Never one shared path bar.
 4. **Folder tree on the left.** One tree for the window that follows the
    active tab of the active pane. Selecting a folder navigates that tab.
 5. **Function key bar, not menus.** A clickable bar at the bottom shows
@@ -60,20 +60,15 @@ These are the product. When in doubt, they win.
 - GIO (GLib) for the filesystem: local and remote (GVfs), trash, mounts,
   monitors, MIME, default apps, copy and move. GLib is not GTK (Thunar too)
 
-Rationale: Qt Widgets fits a dense keyboard-driven app. Current index and
-selection are separate objects (an Opus or FAR cursor needs exactly that),
-item views virtualize 100k rows, server-side decorations work on
-Hyprland, the platform theme plugin applies the user's theme, CPU raster
-painting keeps idle memory low, and DnD and the clipboard speak uri-list
-with other apps. GIO is the only complete Linux VFS outside KDE, and Qt's
-event dispatcher runs on the GLib main loop, so GIO async callbacks land
-on the Qt main thread. Qt without KDE Frameworks carries no KDE-isms; GIO
-without GTK carries no GNOME-isms.
+Rationale: Qt Widgets keeps current index and selection apart (a FAR
+cursor needs that), virtualizes 100k rows, takes the platform theme and
+server-side decorations, and paints on the CPU. GIO is the only complete
+Linux VFS outside KDE, and its async callbacks land on the Qt main thread
+(Qt's dispatcher runs the GLib main loop).
 
-Rejected: GTK4 + Rust (close second: GPU renderer memory, client-side
-decorations only, selection model fights a FAR cursor), Rust-native
-toolkits (no drag out, text-only clipboard), KDE Frameworks, GTK3, QML,
-web / Flutter / wx, a separate backend process.
+Rejected: GTK4 + Rust (GPU renderer memory, client-side decorations, a
+selection model that fights a FAR cursor), Rust-native toolkits, KDE
+Frameworks, GTK3, QML, web / Flutter / wx, a separate backend process.
 
 ## Dependencies
 
@@ -172,8 +167,7 @@ count and last visit; `[window]` size; `[layout]` splitter sizes;
 +-----------------------------------------------------------------+
 ```
 
-Optional third slot for the preview right of both panes. Split orientation
-(side by side or stacked) is a config option, one QSplitter.
+The optional third preview slot is right of both panes; one QSplitter.
 
 ## Architecture
 
@@ -278,12 +272,10 @@ src/app/
 
 `tools/bench.sh` opens a 100,000-entry folder and a 2,000-entry folder in
 superfar and Thunar, warm cache by default and cold with `--cold`. It
-reports time to first frame (window mapped, measured from outside with
-hyprctl), superfar's own marks (first rows, loaded), and memory after the
-app settles: PSS for the whole footprint and anonymous memory for what the
-app itself allocates. PSS shares library pages with every process that maps
-them, so it drifts with whatever else is running; gates are on anonymous
-memory. Thunar is a different toolkit: shown for reference, never a gate.
+reports time to first frame (window mapped, seen by hyprctl), superfar's own
+marks (first rows, loaded), and memory once settled: PSS and anonymous
+memory. PSS drifts with whatever else maps Qt, so gates are on anonymous
+memory. Thunar is shown for reference, never a gate.
 
 Gates, warm cache; measured on v0.8.2, 2026-11-06, on a quiet machine:
 
@@ -297,10 +289,6 @@ Gates, warm cache; measured on v0.8.2, 2026-11-06, on a quiet machine:
 | anonymous memory, 100k folder open | < 60 MB  | 46 MB    |
 | anonymous memory after leaving it  | < 24 MB  | 14 MB    |
 
-Whole-footprint PSS sits around 16 MB empty and 65 MB with the 100k
-folder open, depending on what else shares Qt's pages. Thunar 4.20 on
-the same machine: first frame about 340 ms, about 400 MB PSS.
-
 The 100k folder costs about 370 bytes per entry today (name, display string,
 collation key, row index, name hash, mode, ids). That is the number to shrink,
 not the gate to loosen. A milestone is not done while it misses a gate.
@@ -308,9 +296,8 @@ not the gate to loosen. A milestone is not done while it misses a gate.
 ## Milestones
 
 All twelve are done (tags m1 to m12 carry the rationale). Since then work is
-GitHub issues, released as 0.x.y and to the AUR. Later: multi-folder
-create, Opus style (F7 takes one folder per line, a/b/c makes the path,
-cursor on the first); inline folder expanders; translations after 1.0.
+GitHub issues, released as 0.x.y and to the AUR. 1.0.0 is cut only when
+no issue and no pull request is open. Translations come after 1.0.
 
 ## Release
 
@@ -340,8 +327,7 @@ tabs opening and closing while memory is sampled: it must plateau. `unshare
 ## Non-goals
 
 Plugins, theming beyond the platform theme, an embedded terminal, a search
-index (the launcher's job), translations before 1.0, dialogs (rule 10), a
-decoder linked into the process (rule 8), autoplay of video or sound.
+index, translations before 1.0, dialogs, an in-process decoder, autoplay.
 
 ## Conventions
 
