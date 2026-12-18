@@ -566,8 +566,14 @@ void MainWindow::placePreview()
 
 void MainWindow::runCommand(const QString& command)
 {
+    // As for a terminal: inside an archive the location is a file.
+    const Tab* tab = active_->activeTab();
     QString error;
-    if (!core::runInTerminal(active_->activeTab()->location(), command, true, &error))
+    if (tab->isArchive())
+        error = tr("No command inside an archive: there is no folder on disk");
+    else
+        core::runInTerminal(tab->location(), command, true, &error);
+    if (!error.isEmpty())
         active_->showMessage(error);
 }
 

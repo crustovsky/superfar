@@ -50,7 +50,9 @@ bool launchWith(const QString& appId, const std::vector<Location>& files, QStrin
 // asked. False when its program is not on PATH.
 bool launchCommand(const QString& command, const std::vector<Location>& files, bool inTerminal, QString* error);
 
-// Runs the shell command in a terminal, cwd set to dir. The terminal is
+// Runs the shell command in a terminal, cwd set to dir; refused where
+// dir has no local path (an admin:// one runs in the folder it names,
+// as the user). The terminal is
 // xdg-terminal-exec when present, else $TERMINAL, else the first of a
 // few common ones. With holdOpen the window stays until Enter is
 // pressed, so output can be read.

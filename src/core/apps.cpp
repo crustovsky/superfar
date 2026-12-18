@@ -270,25 +270,38 @@ bool launchCommand(const QString& command, const std::vector<Location>& files, b
     return ok;
 }
 
+namespace {
+
+// The folder on disk a shell can stand in. An administrator tab is the
+// local folder under another name; the shell that opens there is the
+// user's, not root's. Empty, with the reason, where there is none: no
+// folder given would mean superfar's own, and a command typed for the
+// folder on screen would act on another.
+QByteArray shellFolder(const Location& dir, const char* what, QString* error)
+{
+    const QByteArray path = (admin::isAdmin(dir) ? admin::plain(dir) : dir).path();
+    if (path.isEmpty() && error)
+        *error = QStringLiteral("%1 has no local path to %2 in").arg(dir.displayPath(), QLatin1String(what));
+    return path;
+}
+
+} // namespace
+
 bool runInTerminal(const Location& dir, const QString& shellCommand, bool holdOpen, QString* error)
 {
+    const QByteArray path = shellFolder(dir, "run a command", error);
+    if (path.isEmpty())
+        return false;
     QString command = shellCommand;
     if (holdOpen)
         command += QStringLiteral("; __s=$?; printf '\\n[exit %s] Enter to close' \"$__s\"; read __r");
-    return shellInTerminal(dir.path(), command.toUtf8(), error);
+    return shellInTerminal(path, command.toUtf8(), error);
 }
 
 bool openTerminal(const Location& dir, QString* error)
 {
-    // An administrator tab is the local folder under another name; the
-    // shell that opens there is the user's, not root's.
-    const QByteArray path = (admin::isAdmin(dir) ? admin::plain(dir) : dir).path();
-    if (path.isEmpty()) {
-        if (error)
-            *error = QStringLiteral("%1 has no local path to open a terminal in").arg(dir.displayPath());
-        return false;
-    }
-    return spawnTerminal(path, nullptr, error);
+    const QByteArray path = shellFolder(dir, "open a terminal", error);
+    return !path.isEmpty() && spawnTerminal(path, nullptr, error);
 }
 
 QByteArray expandExec(const QByteArray& exec, const std::vector<Location>& files)
