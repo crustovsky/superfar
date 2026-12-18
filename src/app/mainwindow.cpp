@@ -302,6 +302,11 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
     installDevAids(this);
 }
 
+void MainWindow::showMessage(const QString& text)
+{
+    active_->showMessage(text);
+}
+
 void MainWindow::setActivePane(Pane* pane)
 {
     if (pane == active_)

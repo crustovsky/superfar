@@ -3,6 +3,8 @@
 // the [keys] section of the config replaces bindings by command name.
 #pragma once
 
+#include "config.h"
+
 #include <QHash>
 #include <QKeySequence>
 #include <QList>
@@ -92,9 +94,10 @@ QString name(Command command);
 Command fromName(const QString& name);
 // The default table as (name, portable key strings), in command order.
 QList<QPair<QString, QStringList>> defaults();
-// Defaults of earlier versions, as written to their configs: a line still
-// holding one of these was never edited and may take the new default.
-QList<QPair<QString, QString>> retiredDefaults();
+// Defaults of earlier versions, as written to their configs, with the
+// version that replaced each: a line still holding one, in a config that
+// comes from before that version, was never edited and takes the new one.
+QList<Config::RetiredKey> retiredDefaults();
 // Current keys of a command, for the help and the function bar.
 QList<QKeySequence> keysOf(Command command);
 // The one key a menu shows beside a command: its function key when it
@@ -103,8 +106,11 @@ QList<QKeySequence> keysOf(Command command);
 QKeySequence shownKey(Command command);
 // Every command in table order, for the help.
 QList<Command> allCommands();
-// Replaces the bindings of the named commands; unknown names and
-// unparsable sequences are returned as problems.
+// The default table with the bindings of the named commands replaced;
+// unknown names, unparsable sequences and keys that two lines name are
+// returned as problems. One key, one command: a line that differs from
+// its default takes a key from one that does not, and of two such lines
+// the command that comes first in the table keeps it.
 QStringList applyBindings(const QHash<QString, QStringList>& bindings);
 
 } // namespace keymap

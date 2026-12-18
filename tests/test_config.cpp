@@ -20,6 +20,7 @@ class ConfigTest : public QObject {
 private Q_SLOTS:
     void sessionRoundTrip();
     void keysWrittenOnce();
+    void oldDefaultsMigrateOnce();
     void historyRanking();
     void columns();
     void handWrittenLists();
@@ -98,12 +99,88 @@ void ConfigTest::keysWrittenOnce()
     Config third(path);
     third.writeDefaultKeys({{QStringLiteral("Mark"), {QStringLiteral("Insert"), QStringLiteral("Shift+Down")}},
                             {QStringLiteral("Rename"), {QStringLiteral("F2")}}},
-                           {{QStringLiteral("Mark"), QStringLiteral("Insert")}, {QStringLiteral("Rename"), QStringLiteral("F2")}});
+                           {{QStringLiteral("Mark"), QStringLiteral("Insert"), QStringLiteral("0.5")},
+                            {QStringLiteral("Rename"), QStringLiteral("F2"), QStringLiteral("0.5")}});
     keys = third.keyBindings();
     QCOMPARE(keys.value(QStringLiteral("Mark")), QStringList({QStringLiteral("Insert"), QStringLiteral("Shift+Down")}));
     QCOMPARE(keys.value(QStringLiteral("Rename")), QStringList({QStringLiteral("Ctrl+R")}));
     QVERIFY(keys.contains(QStringLiteral("Move")));
     QVERIFY(keys.value(QStringLiteral("Move")).isEmpty());  // unbound
+}
+
+void ConfigTest::oldDefaultsMigrateOnce()
+{
+    // A line that reads as an old default was rewritten on every start,
+    // also when the user had set it so (About= to unbind, as the README
+    // says; Preview=Ctrl+Q) (#159).
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString path = tmp.path() + "/superfar.ini";
+    const QList<QPair<QString, QStringList>> defaults = {{QStringLiteral("About"), {QStringLiteral("Shift+F1")}},
+                                                         {QStringLiteral("Preview"), {QStringLiteral("Ctrl+F4"), QStringLiteral("Ctrl+Q")}},
+                                                         {QStringLiteral("Copy"), {QStringLiteral("F5")}}};
+    const QList<Config::RetiredKey> retired = {{QStringLiteral("About"), QString(), QStringLiteral("0.7")},
+                                               {QStringLiteral("Preview"), QStringLiteral("Ctrl+Q"), QStringLiteral("0.8")},
+                                               {QStringLiteral("Preview"), QStringLiteral("Ctrl+F8;Ctrl+Q"), QStringLiteral("0.9.5")}};
+    auto start = [&](const QString& version) {
+        Config c(path);
+        c.writeDefaultKeys(defaults, retired, version);
+        c.sync();
+        return c.keyBindings();
+    };
+    auto set = [&](const QString& key, const QString& value) {
+        QSettings edit(path, QSettings::IniFormat);
+        edit.setValue(QStringLiteral("keys/") + key, value);
+    };
+
+    // A config as 0.6 wrote it, with no record of what it has seen:
+    // every old default in it goes.
+    set(QStringLiteral("About"), QString());
+    set(QStringLiteral("Preview"), QStringLiteral("Ctrl+Q"));
+    auto keys = start(QStringLiteral("0.9.9"));
+    QCOMPARE(keys.value(QStringLiteral("About")), QStringList({QStringLiteral("Shift+F1")}));
+    QCOMPARE(keys.value(QStringLiteral("Preview")), QStringList({QStringLiteral("Ctrl+F4"), QStringLiteral("Ctrl+Q")}));
+
+    // The user sets both back. They stay, on this version and the next.
+    set(QStringLiteral("About"), QString());
+    set(QStringLiteral("Preview"), QStringLiteral("Ctrl+Q"));
+    for (const char* version : {"0.9.9", "0.9.9", "1.0.0"}) {
+        keys = start(QString::fromLatin1(version));
+        QVERIFY(keys.contains(QStringLiteral("About")));
+        QVERIFY(keys.value(QStringLiteral("About")).isEmpty());
+        QCOMPARE(keys.value(QStringLiteral("Preview")), QStringList({QStringLiteral("Ctrl+Q")}));
+    }
+
+    // A later version retires a default: a line still at it moves, once.
+    const QList<Config::RetiredKey> more = retired + QList<Config::RetiredKey>{{QStringLiteral("Copy"), QStringLiteral("F5"), QStringLiteral("1.1")}};
+    const QList<QPair<QString, QStringList>> next = {{QStringLiteral("Copy"), {QStringLiteral("F5"), QStringLiteral("Ctrl+F5")}}};
+    {
+        Config c(path);
+        c.writeDefaultKeys(next, more, QStringLiteral("1.1.0"));
+        QCOMPARE(c.keyBindings().value(QStringLiteral("Copy")), QStringList({QStringLiteral("F5"), QStringLiteral("Ctrl+F5")}));
+        QVERIFY(c.keyBindings().value(QStringLiteral("About")).isEmpty());
+    }
+    set(QStringLiteral("Copy"), QStringLiteral("F5"));
+    {
+        Config c(path);
+        c.writeDefaultKeys(next, more, QStringLiteral("1.1.0"));
+        QCOMPARE(c.keyBindings().value(QStringLiteral("Copy")), QStringList({QStringLiteral("F5")}));
+    }
+
+    // A state from a version that kept no record: the last version run
+    // is what the config has seen.
+    QTemporaryDir other;
+    const QString path2 = other.path() + "/superfar.ini";
+    {
+        Config c(path2);
+        c.setLastVersion(QStringLiteral("0.9.9"));
+        c.sync();
+        QSettings edit(path2, QSettings::IniFormat);
+        edit.setValue(QStringLiteral("keys/About"), QString());
+    }
+    Config c(path2);
+    c.writeDefaultKeys(defaults, retired, QStringLiteral("1.0.0"));
+    QVERIFY(c.keyBindings().value(QStringLiteral("About")).isEmpty());
 }
 
 void ConfigTest::historyRanking()

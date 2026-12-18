@@ -60,7 +60,7 @@ void AppTest::propertiesKeys()
     // The line a 0.7 first run wrote is retired, so such a config gets
     // the new key without anyone editing it.
     bool retired = false;
-    for (const auto& [name, old] : keymap::retiredDefaults())
+    for (const auto& [name, old, since] : keymap::retiredDefaults())
         retired = retired || (name == QLatin1String("Properties") && old == QLatin1String("Alt+Return;Alt+Enter"));
     QVERIFY(retired);
     for (const auto& [name, keys] : keymap::defaults())
@@ -112,7 +112,7 @@ void AppTest::functionKeyLayers()
         QVERIFY2(keys.first().toString().contains(QLatin1String("+F")), qPrintable(keymap::name(command)));
         QCOMPARE(keys.mid(1).first().toString(QKeySequence::PortableText), old.section(QLatin1Char(';'), 0, 0));
         bool retired = false;
-        for (const auto& [name, was] : keymap::retiredDefaults())
+        for (const auto& [name, was, since] : keymap::retiredDefaults())
             retired = retired || (name == keymap::name(command) && was == old);
         QVERIFY2(retired, qPrintable(keymap::name(command)));
     }
@@ -124,7 +124,7 @@ void AppTest::functionKeyLayers()
         {Command::ToggleThumbnails, "Ctrl+F4"}, {Command::Columns, "Ctrl+F6"}, {Command::LockTab, "Ctrl+Shift+L"}};
     for (const auto& [command, old] : regrouped) {
         bool retired = false;
-        for (const auto& [name, was] : keymap::retiredDefaults())
+        for (const auto& [name, was, since] : keymap::retiredDefaults())
             retired = retired || (name == keymap::name(command) && was == old);
         QVERIFY2(retired, qPrintable(keymap::name(command)));
         for (const auto& [name, keys] : keymap::defaults())

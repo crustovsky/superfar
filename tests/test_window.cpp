@@ -156,6 +156,7 @@ private Q_SLOTS:
     void abortAtAQuestion();
     void findResultsPack();
     void deleteInResultsKeepsTheCursor();
+    void oneKeyTwoLines();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1399,6 +1400,43 @@ void WindowTest::deleteInResultsKeepsTheCursor()
     QTest::qWait(100);
     QCOMPARE(loaded.count(), 1);
     QCOMPARE(found->currentName(), QByteArray("two.txt"));
+}
+
+void WindowTest::oneKeyTwoLines()
+{
+    // Two lines of [keys] that name one key: who got it changed from
+    // start to start, with the order of a hash (#159).
+    using keymap::applyBindings;
+    using keymap::lookup;
+    const QKeySequence f5(Qt::Key_F5), f6(Qt::Key_F6), f7(Qt::Key_F7);
+    struct Restore {
+        ~Restore() { keymap::applyBindings({}); }
+    } restore;
+    for (int round = 0; round < 20; ++round) {
+        // Move is given Copy's key; Copy's own line still says F5.
+        QHash<QString, QStringList> lines;
+        lines.reserve(round * 7 + 1);  // another bucket order each round
+        lines.insert(QStringLiteral("Copy"), {QStringLiteral("F5")});
+        lines.insert(QStringLiteral("Move"), {QStringLiteral("F5")});
+        QStringList problems = applyBindings(lines);
+        QCOMPARE(lookup(f5), Command::Move);
+        QCOMPARE(problems, QStringList({QStringLiteral("Move takes F5 from Copy")}));
+        QCOMPARE(lookup(f6), Command::None);
+
+        // Two edited lines ask for F7: the first command of the table
+        // keeps it, and the other is told. Mkdir, whose line was not
+        // touched, loses it to both.
+        lines.clear();
+        lines.insert(QStringLiteral("Move"), {QStringLiteral("F7")});
+        lines.insert(QStringLiteral("Copy"), {QStringLiteral("F7")});
+        lines.insert(QStringLiteral("Mkdir"), {QStringLiteral("F7")});
+        problems = applyBindings(lines);
+        QCOMPARE(lookup(f7), Command::Copy);
+        QCOMPARE(problems, QStringList({QStringLiteral("Copy takes F7 from Mkdir"), QStringLiteral("Move does not get F7: Copy has it")}));
+        QCOMPARE(lookup(f5), Command::None);  // each call starts from the defaults
+    }
+    QVERIFY(applyBindings({{QStringLiteral("Nonsense"), {QStringLiteral("F5")}}}).contains(QStringLiteral("unknown command Nonsense")));
+    QCOMPARE(lookup(f5), Command::Copy);
 }
 
 void WindowTest::syncPanel()

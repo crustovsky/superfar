@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QVersionNumber>
 #include <algorithm>
 
 namespace {
@@ -192,12 +193,25 @@ QStringList Config::unquotedKeyLines() const
     return out;
 }
 
-void Config::writeDefaultKeys(const QList<QPair<QString, QStringList>>& defaults,
-                              const QList<QPair<QString, QString>>& retired)
+void Config::writeDefaultKeys(const QList<QPair<QString, QStringList>>& defaults, const QList<RetiredKey>& retired,
+                              const QString& version)
 {
     // Once per command: a command added in a later version gets its line
     // too, and nothing the user wrote is touched. A line that still reads
-    // as an older default was not written by the user either.
+    // as an older default was not written by the user either, as long as
+    // the config comes from before that default was retired. Versions
+    // that kept no record brought the config up to date on every start,
+    // so the last one run stands in; no record at all is "before all".
+    const QString seenKey = QStringLiteral("keys/defaults");
+    QString seen = state_.value(seenKey).toString();
+    if (seen.isEmpty())
+        seen = lastVersion();
+    const QVersionNumber from = QVersionNumber::fromString(seen);
+    auto stillOld = [&](const RetiredKey& r) {
+        return version.isEmpty() || QVersionNumber::compare(from, QVersionNumber::fromString(r.since)) < 0;
+    };
+    if (!version.isEmpty() && seen != version)
+        state_.setValue(seenKey, version);
     settings_.beginGroup(QStringLiteral("keys"));
     for (const auto& [name, seqs] : defaults) {
         const QString value = seqs.join(QLatin1Char(';'));
@@ -205,8 +219,8 @@ void Config::writeDefaultKeys(const QList<QPair<QString, QStringList>>& defaults
             settings_.setValue(name, value);
             continue;
         }
-        for (const auto& [retiredName, old] : retired)
-            if (retiredName == name && settings_.value(name).toString() == old && old != value)
+        for (const RetiredKey& r : retired)
+            if (r.name == name && settings_.value(name).toString() == r.value && r.value != value && stillOld(r))
                 settings_.setValue(name, value);
     }
     settings_.endGroup();
