@@ -9,6 +9,7 @@
 #include "core/jobs/remove.h"
 #include "core/jobs/transfer.h"
 #include "core/jobs/undo.h"
+#include "core/trash.h"
 #include "jobs/bars.h"
 #include "jobs/strip.h"
 #include "pane/pane.h"
@@ -198,6 +199,37 @@ void MainWindow::confirmRemove(bool permanent)
     });
 }
 
+void MainWindow::restoreFromTrash()
+{
+    Tab* tab = active_->activeTab();
+    const core::Location trash = tab->location();
+    if (!core::trash::lists(trash) || !tab->searchPattern().isEmpty() || tab->isArchive()) {
+        active_->showMessage(tr("Restore puts items of the trash back: go to the trash first"));
+        return;
+    }
+    const auto items = tab->selectedLocations();
+    if (items.empty())
+        return;
+    tab->aboutToRemove(items);
+    auto* job = new core::RestoreJob(items);
+    job->setSubject(tab->selectionText());
+    job->setPlan(tr("%1 from the trash to where it was").arg(job->subject()));
+    runJob(job, tab, trash, trash);
+}
+
+void MainWindow::confirmEmptyTrash()
+{
+    PromptBar* bar = strip_->prompt(tr("Empty the trash? Everything in it is deleted for good."), tr("Empty"),
+                                    std::nullopt, true);
+    connect(bar, &PromptBar::accepted, this, [this, bar] {
+        const core::Location trash = core::trash::root();
+        auto* job = new core::RemoveJob({trash}, true);
+        job->setSubject(tr("the trash"));
+        job->setPlan(tr("everything in the trash"));
+        runJob(job, nullptr, trash, trash, bar->queued());
+    });
+}
+
 void MainWindow::runJob(core::Job* job, const QPointer<Tab>& source, const core::Location& sourceDir,
                         const core::Location& destination, bool queued)
 {
@@ -230,7 +262,8 @@ void MainWindow::refreshAt(const core::Location& dir)
 void MainWindow::onJobFinished(core::Job* job)
 {
     using Side = core::UndoStack::Side;
-    auto* back = qobject_cast<core::UndoJob*>(job);
+    // A restore is undo's work, but an operation of its own: it is recorded.
+    auto* back = job->kind() == core::JobKind::Restore ? nullptr : qobject_cast<core::UndoJob*>(job);
     if (!back) {
         // What the job did can be undone; nothing can be redone now.
         const QString what = job->subject().isEmpty() ? job->title().toLower()

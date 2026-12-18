@@ -27,6 +27,8 @@ enum class Context {
     Tabs,       // a tab of the strip
     Tree,       // a folder of the tree
     TreeMount,  // a mount or volume of the tree
+    Trashed,    // a row of the list in the trash
+    TreeTrash,  // the trash in the tree
 };
 // One entry: None is a separator; text, when set, replaces the menu
 // bar's wording where the same command means something else here.

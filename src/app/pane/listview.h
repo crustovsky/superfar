@@ -3,6 +3,8 @@
 // keymap and come out as commands.
 #pragma once
 
+#include "menu.h"
+
 #include "keymap.h"
 #include "pane/columns.h"
 
@@ -33,7 +35,8 @@ public:
     void setActivePane(bool active);
     // Says whether what a right click acts on is only archives: the menu
     // then offers to extract them.
-    void setArchiveCheck(std::function<bool()> check) { onlyArchives_ = std::move(check); }
+    // Which menu a right click on a row gets: the tab knows what the rows are.
+    void setRowContext(std::function<menu::Context()> context) { rowContext_ = std::move(context); }
     // Thumbnail mode: taller rows with a bigger decoration.
     void setThumbnailRows(bool on);
     // Only the first tab of the first pane reports bench marks.
@@ -78,7 +81,7 @@ private:
     void onSectionResized(int column, int oldSize, int newSize);
     void showColumnMenu(const QPoint& pos);  // a right click on the header
 
-    std::function<bool()> onlyArchives_;
+    std::function<menu::Context()> rowContext_;
     bool active_ = false;
     bool paintedRows_ = false;
     bool benchReporter_ = false;

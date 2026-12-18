@@ -34,6 +34,7 @@ const std::vector<Group>& groups()
             {Command::Rename, "Re&name"},
             {Command::MultiRename, "Multi-rename"}, {Command::Mkdir, "New &folder"}, {Command::NewFile, "New f&ile"},
             {Command::Trash, "&Trash"}, {Command::DeletePermanent, "&Delete permanently"},
+            {Command::Restore, "Re&store from the trash"}, {Command::EmptyTrash, "Empt&y the trash"},
             {Command::None, ""},
             {Command::Undo, "&Undo the last operation"}, {Command::Redo, "Redo wh&at was undone"},
             {Command::None, ""},
@@ -107,6 +108,19 @@ const std::vector<Entry>& contextEntries(Context context)
         entries.insert(std::ranges::find(entries, Command::Pack, &Entry::command) + 1, {Command::Extract});
         return entries;
     }();
+    // In the trash: what can be done with an item there.
+    static const std::vector<Entry> trashed = {
+        {Command::Restore, "Re&store"}, {Command::DeletePermanent},
+        {Command::None},
+        {Command::View}, {Command::Preview}, {Command::Properties},
+        {Command::None},
+        {Command::EmptyTrash},
+    };
+    static const std::vector<Entry> treeTrash = {
+        {Command::EmptyTrash},
+        {Command::None},
+        {Command::NewTab, "Open in a &new tab"}, {Command::Reload},
+    };
     static const std::vector<Entry> folder = {
         {Command::Mkdir}, {Command::NewFile}, {Command::Paste},
         {Command::None},
@@ -136,6 +150,8 @@ const std::vector<Entry>& contextEntries(Context context)
     case Context::Tabs: return tabs;
     case Context::Tree: return tree;
     case Context::TreeMount: return treeMount;
+    case Context::Trashed: return trashed;
+    case Context::TreeTrash: return treeTrash;
     }
     return folder;
 }

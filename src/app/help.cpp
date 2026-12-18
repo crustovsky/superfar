@@ -83,6 +83,8 @@ QString describe(keymap::Command c)
     case Command::ToggleHighlight: return QStringLiteral("syntax colours in the viewer and the preview, on or off; they come from bat when it is installed, in the theme bat is set to");
     case Command::Back: return QStringLiteral("back to the folder this tab showed before, the cursor where it was");
     case Command::Forward: return QStringLiteral("forward again, until the tab goes somewhere else");
+    case Command::Restore: return QStringLiteral("in the trash: put the marked items back where they were");
+    case Command::EmptyTrash: return QStringLiteral("empty the trash (confirm in window)");
     case Command::OpenTerminal: return QStringLiteral("open a terminal in this folder: xdg-terminal-exec, else $TERMINAL, with your shell");
     case Command::None: return {};
     }

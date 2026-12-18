@@ -8,6 +8,8 @@
 #include "core/apps.h"
 #include "core/fileops.h"
 #include "core/sort.h"
+#include "core/trash.h"
+#include "menu.h"
 #include "pane/listmodel.h"
 #include "pane/listview.h"
 #include "services.h"
@@ -65,7 +67,11 @@ Tab::Tab(const Services& services, QWidget* parent)
     connect(model_, &ListModel::marksChanged, this, &Tab::updateStatus);
     connect(view_, &QAbstractItemView::activated, this, &Tab::activate);
     connect(view_, &ListView::commandRequested, this, &Tab::commandRequested);
-    view_->setArchiveCheck([this] { return !selectedArchives().empty(); });
+    view_->setRowContext([this] {
+        return core::trash::lists(location_) ? menu::Context::Trashed
+            : !selectedArchives().empty()    ? menu::Context::Archive
+                                             : menu::Context::Item;
+    });
     connect(view_, &ListView::textTyped, this, &Tab::typed);
     connect(view_, &ListView::cursorMoved, this, [this] {
         Q_EMIT cursorChanged(cursorLocation());

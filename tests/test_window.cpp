@@ -167,6 +167,7 @@ private Q_SLOTS:
     void propertiesOverDBus();
     void revealFromALockedTab();
     void backAndForwardKeys();
+    void restoreAndEmptyTheTrash();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -1600,6 +1601,53 @@ void WindowTest::backAndForwardKeys()
 
     // The other pane's tab has a trail of its own.
     QVERIFY(!right()->activeTab()->canGoBack());
+}
+
+void WindowTest::restoreAndEmptyTheTrash()
+{
+    // The trash from the window (#220): F8, then the item is restored
+    // from the trash folder (by its real path: trash:/// is GVfs's and
+    // serves the user's trash, not the test's), and undo trashes it again.
+    write(a_ + "/zz-restore.txt", "back");
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("zz-restore.txt")));
+    // Outside the trash the command says where it works and does nothing.
+    window_->execute(Command::Restore);
+    QVERIFY(!window_->findChild<core::Job*>());
+
+    tab->reloadWithCursor("zz-restore.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("zz-restore.txt"));
+    window_->execute(Command::Trash);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    Q_EMIT window_->findChild<PromptBar*>()->accepted(QString());
+    QTRY_VERIFY(!QFile::exists(a_ + "/zz-restore.txt"));
+
+    const QString files = g_env + "/data/Trash/files";
+    QTRY_VERIFY(QFile::exists(files + "/zz-restore.txt"));
+    tab->navigate(loc(files));
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("zz-restore.txt")));
+    tab->reloadWithCursor("zz-restore.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("zz-restore.txt"));
+    window_->execute(Command::Restore);
+    QTRY_COMPARE(read(a_ + "/zz-restore.txt"), QByteArray("back"));
+    QTRY_VERIFY(!QFile::exists(files + "/zz-restore.txt"));
+    QTRY_VERIFY(!window_->findChild<core::Job*>());
+
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(!QFile::exists(a_ + "/zz-restore.txt"));
+    QTRY_VERIFY(QFile::exists(files + "/zz-restore.txt"));
+    QTRY_VERIFY(!window_->findChild<core::Job*>());
+
+    // Emptying asks first; Esc leaves the trash as it is.
+    window_->execute(Command::EmptyTrash);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    bool asks = false;
+    for (const QLabel* label : window_->findChild<PromptBar*>()->findChildren<QLabel*>())
+        asks = asks || label->text().contains(QStringLiteral("Empty the trash?"));
+    QVERIFY(asks);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    QTRY_VERIFY(!window_->findChild<PromptBar*>());
+    QVERIFY(QFile::exists(files + "/zz-restore.txt"));
 }
 
 void WindowTest::revealFromALockedTab()

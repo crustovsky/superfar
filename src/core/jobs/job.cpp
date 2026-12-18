@@ -56,6 +56,7 @@ QString Job::title() const
     case JobKind::Attributes: return tr("Set attributes");
     case JobKind::Undo: return tr("Undo");
     case JobKind::Redo: return tr("Redo");
+    case JobKind::Restore: return tr("Restore");
     }
     return {};
 }

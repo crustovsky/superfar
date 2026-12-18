@@ -1136,7 +1136,8 @@ void TabTest::contextMenus()
     using keymap::Command;
     // Every entry of every menu is a command with words to show, once.
     for (menu::Context context : {menu::Context::Item, menu::Context::Archive, menu::Context::Folder, menu::Context::Tabs,
-                                  menu::Context::Tree, menu::Context::TreeMount}) {
+                                  menu::Context::Tree, menu::Context::TreeMount, menu::Context::Trashed,
+                                  menu::Context::TreeTrash}) {
         QSet<int> seen;
         const auto& entries = menu::contextEntries(context);
         QVERIFY(!entries.empty());

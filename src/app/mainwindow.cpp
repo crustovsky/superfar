@@ -515,6 +515,12 @@ void MainWindow::execute(keymap::Command command)
     case Command::Extract:
         extractArchives();
         return;
+    case Command::Restore:
+        restoreFromTrash();
+        return;
+    case Command::EmptyTrash:
+        confirmEmptyTrash();
+        return;
     case Command::Trash:
         if (tree_->hasFocus() && tree_->currentPlace()) {
             places_->unmountCurrent();

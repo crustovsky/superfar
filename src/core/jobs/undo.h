@@ -28,7 +28,9 @@ public:
     UndoEntry remaining() const;
 
 protected:
+    UndoJob(JobKind kind, QObject* parent);
     void run() override;
+    void setEntry(UndoEntry entry);
 
 private:
     struct Impl;
@@ -36,6 +38,23 @@ private:
 
     UndoEntry entry_;
     size_t left_ = 0;  // items [0, left_) were not reached
+};
+
+// Brings items of the trash (entries of trash:///) back to the paths
+// they had. That is the undo of their trashing, whoever trashed them
+// and when, so it is the same work: a name taken meanwhile is asked
+// about, and what came back is recorded, so a restore can be undone.
+class RestoreJob : public UndoJob {
+    Q_OBJECT
+public:
+    explicit RestoreJob(std::vector<Location> items, QObject* parent = nullptr);
+    ~RestoreJob() override { stop(); }
+
+protected:
+    void run() override;
+
+private:
+    std::vector<Location> items_;
 };
 
 // Where trashed items are, by the path they had: the home trash and
