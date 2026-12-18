@@ -308,6 +308,8 @@ void MainWindow::refreshAt(const core::Location& dir)
         for (Tab* tab : pane->tabs())
             if (tab->location() == dir && !tab->monitoring())
                 tab->reload();
+            else
+                tab->relistExpanded(dir);  // open inside the list of a folder above
 }
 
 void MainWindow::onJobFinished(core::Job* job)

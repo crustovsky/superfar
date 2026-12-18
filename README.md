@@ -84,6 +84,7 @@ thumbnail; nothing else changes.
 | **Archives** | Open as read-only folders, extract members with F5 or whole archives with Shift+F6 (also on the right-click menu), pack the marked items into zip, tar.gz, tar.xz, tar.zst or 7z, the zip and the 7z under a password if one is typed. An encrypted one asks for its password in the window, once per stay; it is never stored. | Enter, F5, Shift+F6, Alt+F5 |
 | **Open with and edit** | Open the marked items with another app: type to narrow the list, Enter opens, Ctrl+Enter also makes it the default; text that names no app runs as a command. F4 edits in a terminal with `$VISUAL`, `$EDITOR`, else nvim, vim, nano or vi. | Shift+F3, F4 |
 | **Multi-rename** | Wildcards, regex, find and replace, numbering, case and presets, with a live preview that calls out clashes. | Shift+F2 |
+| **Folders in place** | A folder's entries open inside the list, below it and a step in, and close again; folders inside open the same way. Rows inside are rows like any: marks, copy, rename, preview. The quick filter looks inside too. | Shift+Right, Shift+Left, or a click on the arrow |
 | **New folders** | One name, several apart by `;`, or a path whose folders are made on the way (`src; docs; 2026/12/photos`). One undo takes back what was made. | F7 |
 | **Links** | Symbolic links to the marked items in the other pane's folder, or one typed; a name that is taken is asked about like a copy's, and undo takes the links back. The list shows where a link points; copy and move keep it a link. | Shift+F7 |
 | **The trash** | Opened from the tree. The marked items go back where they were, their folder made again if it is gone, a name taken meanwhile asked about; a restore can be undone. Emptying asks first. | Ctrl+Shift+F7, Ctrl+Shift+F8 |
@@ -136,18 +137,18 @@ Almost everything is on a function key, in five layers, and the bar at
 the bottom shows the layer of whatever modifier you hold, naming it
 at its left end:
 
-| | plain | Shift | Ctrl | Alt | Ctrl+Shift |
-|---|---|---|---|---|---|
-| **F1** | help | about | left pane | go to | back |
-| **F2** | rename | multi-rename | right pane | properties | forward |
-| **F3** | view | open with | tree | terminal | swap panes |
-| **F4** | edit | new file | preview | | other pane here |
-| **F5** | copy | sync | sizes | pack | copy path |
-| **F6** | move | extract | thumbnails | bookmark | copy name |
-| **F7** | new folder | link | hidden files | find | restore |
-| **F8** | trash | delete | columns | invert marks | empty trash |
-| **F9** | menu | undo | syntax colours | mark by pattern | tab left |
-| **F10** | quit | redo | lock tab | unmark by pattern | tab right |
+| | plain | Shift | Ctrl | Alt | Ctrl+Shift | Alt+Shift |
+|---|---|---|---|---|---|---|
+| **F1** | help | about | left pane | go to | back | collapse |
+| **F2** | rename | multi-rename | right pane | properties | forward | expand |
+| **F3** | view | open with | tree | terminal | swap panes |  |
+| **F4** | edit | new file | preview | | other pane here |  |
+| **F5** | copy | sync | sizes | pack | copy path |  |
+| **F6** | move | extract | thumbnails | bookmark | copy name |  |
+| **F7** | new folder | link | hidden files | find | restore |  |
+| **F8** | trash | delete | columns | invert marks | empty trash |  |
+| **F9** | menu | undo | syntax colours | mark by pattern | tab left |  |
+| **F10** | quit | redo | lock tab | unmark by pattern | tab right |  |
 
 Each layer has one rule:
 
@@ -166,6 +167,8 @@ Each layer has one rule:
   (also Ctrl+Shift+C) and beside it their names; and in the F8 column,
   where trash and delete are, the trash itself: F7 restores, F8 empties
   it. F9 and F10 move the tab left and right along its strip.
+- **Alt+Shift** is what came when that was full: F1 collapses and F2
+  expands a folder inside the list, as Shift+Left and Shift+Right do.
 
 F1 shows the same grid and every key inside the window, with whatever
 you have remapped. A config written by 0.9 or older follows the keys

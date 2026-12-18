@@ -94,6 +94,8 @@ void AppTest::functionKeyLayers()
         {Qt::AltModifier, {"GoTo", "Properties", "OpenTerminal", "-", "Pack", "Bookmark", "Find", "InvertMarks", "MarkGlob", "UnmarkGlob"}},
         // The fifth layer, for what the three had no room left for (#216).
         {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "SwapPanes", "OtherPaneHere", "CopyPath", "CopyName", "Restore", "EmptyTrash", "MoveTabLeft", "MoveTabRight"}},
+        // And the sixth, once that was full (#240).
+        {Qt::AltModifier | Qt::ShiftModifier, {"Collapse", "Expand", "-", "-", "-", "-", "-", "-", "-", "-"}},
     };
     for (const auto& layer : layers) {
         QStringList row;
@@ -139,10 +141,10 @@ void AppTest::functionKeyLayers()
     QCOMPARE(keymap::lookup(QKeySequence(Qt::ALT | Qt::Key_F4)), Command::None);
     // The help carries the same grid, a row per key.
     const QString text = help::text();
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\n {5}plain +Shift +Ctrl +Alt +Ctrl\\+Shift\\n"))));
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF2 +Rename +Multi-rename +Right +Properties +Forward\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\n {5}plain +Shift +Ctrl +Alt +Ctrl\\+Shift +Alt\\+Shift\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF2 +Rename +Multi-rename +Right +Properties +Forward +Expand\\n"))));
     QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF3 +View +Open with +Tree"))));
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF10 +Quit +Redo +Lock +Deselect +Tab right\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF10 +Quit +Redo +Lock +Deselect +Tab right *\\n"))));
 }
 
 void AppTest::keyShownInMenus()

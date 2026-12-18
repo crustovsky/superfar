@@ -126,6 +126,11 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_PageUp), Command::MoveTabLeft},  // as in browsers
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), Command::MoveTabRight},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_PageDown), Command::MoveTabRight},
+        // Alt+Shift: what the four layers above had no key left for.
+        {QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F1), Command::Collapse},
+        {QKeySequence(Qt::SHIFT | Qt::Key_Left), Command::Collapse},
+        {QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F2), Command::Expand},
+        {QKeySequence(Qt::SHIFT | Qt::Key_Right), Command::Expand},
         {QKeySequence(Qt::SHIFT | Qt::Key_F7), Command::Link},  // F7 makes a folder, this a link
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), Command::CopyPath},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), Command::CopyPath},  // what other file managers use
@@ -247,6 +252,8 @@ QString label(Command command)
     case Command::CopyName: return QStringLiteral("Copy name");
     case Command::Link: return QStringLiteral("Link");
     case Command::SwapPanes: return QStringLiteral("Swap");
+    case Command::Collapse: return QStringLiteral("Collapse");
+    case Command::Expand: return QStringLiteral("Expand");
     case Command::MoveTabLeft: return QStringLiteral("Tab left");
     case Command::MoveTabRight: return QStringLiteral("Tab right");
     case Command::OtherPaneHere: return QStringLiteral("Other here");
@@ -288,6 +295,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::CopyPath, "CopyPath"}, {Command::CopyName, "CopyName"}, {Command::Link, "Link"},
         {Command::SwapPanes, "SwapPanes"}, {Command::OtherPaneHere, "OtherPaneHere"},
         {Command::MoveTabLeft, "MoveTabLeft"}, {Command::MoveTabRight, "MoveTabRight"},
+        {Command::Collapse, "Collapse"}, {Command::Expand, "Expand"},
     };
     return n;
 }

@@ -92,19 +92,21 @@ QString describe(keymap::Command c)
     case Command::OtherPaneHere: return QStringLiteral("the other pane goes to this folder");
     case Command::MoveTabLeft: return QStringLiteral("move the tab one place to the left on its strip (or drag it)");
     case Command::MoveTabRight: return QStringLiteral("move the tab one place to the right");
+    case Command::Expand: return QStringLiteral("the cursor folder's entries inside the list, below it; a click on a folder's arrow does the same");
+    case Command::Collapse: return QStringLiteral("close the expanded folder under the cursor, or the one the cursor's entry is in");
     case Command::OpenTerminal: return QStringLiteral("open a terminal in this folder: xdg-terminal-exec, else $TERMINAL, with your shell");
     case Command::None: return {};
     }
     return {};
 }
 
-// The five layers of the function bar as one grid, read from the
+// The six layers of the function bar as one grid, read from the
 // keymap so it cannot drift from the bar or from a remapped config.
 QStringList layerGrid()
 {
     const struct { Qt::KeyboardModifiers mod; const char* title; } layers[] = {
         {Qt::NoModifier, "plain"}, {Qt::ShiftModifier, "Shift"}, {Qt::ControlModifier, "Ctrl"}, {Qt::AltModifier, "Alt"},
-        {Qt::ControlModifier | Qt::ShiftModifier, "Ctrl+Shift"}};
+        {Qt::ControlModifier | Qt::ShiftModifier, "Ctrl+Shift"}, {Qt::AltModifier | Qt::ShiftModifier, "Alt+Shift"}};
     QList<QStringList> columns;
     for (const auto& layer : layers) {
         QStringList column{QString::fromLatin1(layer.title)};
@@ -171,7 +173,7 @@ QString text()
     lines << QCoreApplication::translate("help", "Shift is another form of the plain key (F9 and F10: undo and redo).");
     lines << QCoreApplication::translate("help", "Ctrl is what is shown: F1 to F4 the parts of the window, F5 to F10");
     lines << QCoreApplication::translate("help", "the settings of the tab. Alt is tools and panels, then the marks.");
-    lines << QCoreApplication::translate("help", "Ctrl+Shift holds what those had no room for.");
+    lines << QCoreApplication::translate("help", "Ctrl+Shift holds what those had no room for, Alt+Shift what came after.");
     lines << QString();
     lines << QCoreApplication::translate("help", "Every key:");
     lines << QString();

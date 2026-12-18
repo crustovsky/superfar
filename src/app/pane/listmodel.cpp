@@ -78,8 +78,12 @@ void ListModel::onThumbnail(const QString& uri, const QString& path)
         Q_EMIT dataChanged(index(row, NameColumn), index(row, NameColumn));
 }
 
-void ListModel::reset(const core::Location& dir)
+void ListModel::reset(const core::Location& dir, bool again)
 {
+    if (!again)
+        held_ = {};
+    else if (!expanded_.isEmpty())
+        holdNested();  // none: a reload of a reload, what is held stays
     beginResetModel();
     dir_ = dir;
     freshSizes_ = true;
@@ -88,6 +92,7 @@ void ListModel::reset(const core::Location& dir)
     std::vector<quint8>().swap(marked_);
     markedCount_ = 0;
     rowOfName_.clear();
+    expanded_.clear();
     metaCache_.clear();
     metaPending_.clear();
     dirCache_.clear();
@@ -151,6 +156,7 @@ void ListModel::presetDirCount(const QByteArray& name, quint64 direct)
 void ListModel::finishLoad()
 {
     beginResetModel();
+    releaseNested();
     sortEntries();
     marked_.assign(entries_.size(), 0);  // sorted entries: marks are restored by name
     markedCount_ = 0;
@@ -378,6 +384,11 @@ QVariant ListModel::data(const QModelIndex& index, int role) const
     case Qt::DisplayRole:
         switch (index.column()) {
         case NameColumn:
+            // A filter lists what it finds inside expanded folders flat:
+            // such a row says where it is.
+            if (!expanded_.isEmpty() && !filter_.isEmpty())
+                if (const qsizetype slash = e.name.lastIndexOf('/'); slash >= 0)
+                    return QString(QString::fromUtf8(e.name.left(slash + 1)) + e.display);
             return e.display;
         case SizeColumn: {
             if (e.isDir()) {
@@ -423,6 +434,10 @@ QVariant ListModel::data(const QModelIndex& index, int role) const
         return {};
     case IsDirRole:
         return e.isDir();
+    case DepthRole:
+        return expanded_.isEmpty() || !filter_.isEmpty() ? -1 : static_cast<int>(e.name.count('/'));
+    case ExpandedRole:
+        return expanded_.contains(e.name);
     case PartialRole: {
         if (!e.isDir() || (index.column() != SizeColumn && index.column() != ItemsColumn))
             return false;

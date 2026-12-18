@@ -27,7 +27,7 @@ These are the product. When in doubt, they win.
 4. **Folder tree on the left.** One tree for the window that follows the
    active tab of the active pane. Selecting a folder navigates that tab.
 5. **Function key bar, not menus.** A clickable bar at the bottom shows
-   F1 to F10 with their actions; holding Shift, Ctrl, Alt or Ctrl+Shift relabels it.
+   F1 to F10 with their actions; a held Shift, Ctrl, Alt, Ctrl+Shift or Alt+Shift relabels it.
    The menu bar is hidden; F9 shows it; a right click has a short menu.
 6. **Folder counts and sizes.** Folders show their item count by default on
    local filesystems. An opt-in mode (per tab, toggled from the function
@@ -84,7 +84,7 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Each command has a function key where one fits (the bar shows it), chords
   second. Shift: the plain key in another form (F9, F10: undo, redo). Ctrl: what
   is shown, F1 to F4 the window, F5 to F10 the tab. Alt: tools, panels, then marks;
-  never Alt+F4. Ctrl+Shift: the overflow, F1 / F2 back and forward (Alt+Left / Right)
+  never Alt+F4. Ctrl+Shift: the overflow, F1 / F2 back, forward (Alt+Left / Right); then Alt+Shift
 - Tab switches panes; Shift+Tab the tree; Ctrl+Shift+F3 (Ctrl+U) swaps the panes'
   folders, Ctrl+Shift+F4 brings the other here; Ctrl+T new tab, Ctrl+W close, Ctrl+Tab
   cycles, Ctrl+Shift+F9 / F10 or a drag move it, Ctrl+F10 (Ctrl+Shift+L) locks it ([name])
@@ -121,11 +121,11 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Alt+F6 (Ctrl+D) bookmarks the current folder (or removes the bookmark)
 - Type to quick-filter the current tab (fuzzy, prefix-biased). Backspace
   edits the filter while one is set and goes up otherwise; Esc clears it
-- Backspace and Left go up; Right and Enter open the cursor folder;
-  Enter on an archive (zip, tar.*, 7z, rar, iso, ...) opens it as a
-  read-only folder listed by bsdtar in a child process, F5 extracts the
-  marked members to the other pane. A password is asked in the window, kept
-  while the tab is in there, never stored, never in argv; 7z is optional
+- Backspace and Left go up; Right and Enter open the cursor folder, Shift+Right
+  (Alt+Shift+F2) expands it in the list, Shift+Left (Alt+Shift+F1) collapses; Enter
+  on an archive (zip, tar.*, 7z, rar, iso, ...) opens it as a read-only folder listed
+  by bsdtar in a child, F5 extracts the marked members to the other pane. A password is
+  asked in the window, kept for the stay, never stored, never in argv; 7z is optional
 - Ctrl+L edits the path (accepts remote URIs and admin:///path, root by
   polkit; an unmounted one is mounted, credentials asked in the window);
   Alt+F1 (Ctrl+G) go to folder, fuzzy over history by frecency; Ctrl+R reloads
@@ -202,7 +202,7 @@ src/app/
   mainwindow*.cpp     tree, two panes, preview, keys; _jobs, _prompts, _session
   tree.cpp            QTreeView over a lazy model, folders only
   pane/pane.cpp       tab strip, active tab, path bar, status line
-  pane/tab*.cpp       one folder view: location, filter, marks, find results
+  pane/tab*.cpp       one folder view: location, filter, marks, find results, expander
   pane/listmodel*.cpp QAbstractTableModel over core's vector<Entry>
   pane/columns.cpp    the column table: name, label, width, default, sort
   pane/delegate.cpp   row painting: cursor outline, marks, palette roles

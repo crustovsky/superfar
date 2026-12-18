@@ -53,6 +53,7 @@ public:
 
 Q_SIGNALS:
     void commandRequested(keymap::Command command);
+    void branchClicked(const QModelIndex& index);  // the arrow of a folder row, while folders are expanded
     // A printable key with no command bound: the quick filter takes it.
     void textTyped(const QString& text);
     void cursorMoved();
@@ -78,6 +79,7 @@ protected:
 
 private:
     void fitName();  // Name takes the width the other columns leave
+    void reset() override;  // rows inside expanded folders move Name's floor
     void onSectionResized(int column, int oldSize, int newSize);
     void showColumnMenu(const QPoint& pos);  // a right click on the header
 

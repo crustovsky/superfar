@@ -93,6 +93,8 @@ enum class Command {
     OtherPaneHere,     // Ctrl+Shift+F4: the other pane shows this folder
     MoveTabLeft,       // Ctrl+Shift+F9: the active tab changes place with its neighbour
     MoveTabRight,      // Ctrl+Shift+F10
+    Collapse,          // Alt+Shift+F1, Shift+Left: the open folder's entries leave the list
+    Expand,            // Alt+Shift+F2, Shift+Right: the cursor folder's entries below it
     Link,              // Shift+F7: symbolic links to the marked items, in the other pane
 };
 

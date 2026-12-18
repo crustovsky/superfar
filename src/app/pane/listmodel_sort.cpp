@@ -23,6 +23,8 @@ void ListModel::sortEntries()
 {
     core::sortEntries(entries_, sortBy_, sortAscending_,
                       sortNeedsFolders() ? folderValues() : QHash<QByteArray, quint64>(), &ids_);
+    if (!expanded_.isEmpty())
+        nest();
 }
 
 bool ListModel::sortNeedsFolders() const

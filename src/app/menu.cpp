@@ -64,6 +64,7 @@ const std::vector<Group>& groups()
             {Command::ToggleThumbnails, "&Thumbnails"}, {Command::Columns, "Col&umns"},
             {Command::ToggleHighlight, "S&yntax colours"}, {Command::PreviewZoom, "&Zoom the previewed image"},
             {Command::PreviewMute, "Sou&nd of previewed videos"},
+            {Command::Expand, "E&xpand the folder in the list"}, {Command::Collapse, "C&ollapse it"},
             {Command::None, ""},
             {Command::HideLeft, "&Left pane"}, {Command::HideRight, "&Right pane"},
             {Command::SwitchPane, "Switch &pane"}, {Command::ToggleTree, "Folder &tree"},
@@ -99,6 +100,7 @@ const std::vector<Entry>& contextEntries(Context context)
     using keymap::Command;
     static const std::vector<Entry> item = {
         {Command::Activate}, {Command::OpenWith}, {Command::View}, {Command::Edit}, {Command::Preview},
+        {Command::Expand, "E&xpand here"}, {Command::Collapse, "Co&llapse"},
         {Command::None},
         {Command::Copy}, {Command::Move}, {Command::Link}, {Command::Rename}, {Command::MultiRename}, {Command::Pack},
         {Command::Trash}, {Command::DeletePermanent},

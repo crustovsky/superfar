@@ -174,6 +174,7 @@ private Q_SLOTS:
     void panesSwapAndFollow();
     void tabsMoveAlongTheStrip();
     void newFoldersSeveralAndNested();
+    void expandKeysAndArrow();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -2048,6 +2049,75 @@ void WindowTest::newFoldersSeveralAndNested()
     QTest::keyClick(promptEdit(), Qt::Key_Return);
     QTRY_VERIFY(QFileInfo(a_ + "/plain").isDir());
     QTRY_COMPARE(tab->currentName(), QByteArray("plain"));
+}
+
+void WindowTest::expandKeysAndArrow()
+{
+    // A folder opened inside the list from the keyboard and the mouse (#240).
+    write(a_ + "/sub/inner.txt", "inside");
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("sub")));
+    tab->reloadWithCursor("sub");
+    QTRY_COMPARE(tab->currentName(), QByteArray("sub"));
+    auto* model = qobject_cast<ListModel*>(tab->view()->model());
+
+    QTest::keyClick(tab->view(), Qt::Key_Right, Qt::ShiftModifier);
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);
+    QCOMPARE(tab->location(), loc(a_));  // opened in place, not gone into
+    QVERIFY(shows(left(), QStringLiteral("4 items")));
+
+    // A row inside is copied like any: F5 offers the other pane.
+    tab->view()->setCurrentIndex(model->index(model->rowOf("sub/inner.txt"), 0));
+    QTest::keyClick(tab->view(), Qt::Key_F5);
+    QTRY_VERIFY(promptEdit());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("Copy inner.txt to")));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFile::exists(b_ + "/inner.txt"));
+    QTRY_VERIFY(!window_->findChild<core::Job*>());
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);  // still open after the job
+
+    // Shift+Left from inside closes the folder and lands on it.
+    tab->view()->setCurrentIndex(model->index(model->rowOf("sub/inner.txt"), 0));
+    QTest::keyClick(tab->view(), Qt::Key_Left, Qt::ShiftModifier);
+    QCOMPARE(model->rowOf("sub/inner.txt"), -1);
+    QCOMPARE(tab->currentName(), QByteArray("sub"));
+
+    // The function keys of the sixth layer, which the bar names.
+    QTest::keyClick(tab->view(), Qt::Key_F2, Qt::AltModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);
+    const auto* bar = window_->findChild<FuncBar*>();
+    QTest::keyPress(tab->view(), Qt::Key_Alt);
+    QTest::keyPress(tab->view(), Qt::Key_Shift, Qt::AltModifier);
+    QCOMPARE(bar->findChild<QLabel*>()->text(), QStringLiteral("Alt+Shift"));
+    QCOMPARE(bar->findChildren<QToolButton*>().value(0)->text(), QStringLiteral("F1 Collapse"));
+    QCOMPARE(bar->findChildren<QToolButton*>().value(1)->text(), QStringLiteral("F2 Expand"));
+    QTest::keyRelease(tab->view(), Qt::Key_Shift, Qt::AltModifier);
+    QTest::keyRelease(tab->view(), Qt::Key_Alt);
+
+    // The arrow before an open folder: a click closes it, one more opens
+    // it; a click on the name beside it only moves the cursor.
+    const QModelIndex sub = model->index(model->rowOf("sub"), 0);
+    const QRect cell = tab->view()->visualRect(sub);
+    const int step = tab->view()->style()->pixelMetric(QStyle::PM_TreeViewIndentation, nullptr, tab->view());
+    const QPoint arrow(cell.left() + step / 2, cell.center().y());
+    QTest::mouseClick(tab->view()->viewport(), Qt::LeftButton, {}, arrow);
+    QCOMPARE(model->rowOf("sub/inner.txt"), -1);
+    // Nothing is open now, so there is no arrow there: the same spot is the row.
+    QTest::mouseClick(tab->view()->viewport(), Qt::LeftButton, {}, arrow);
+    QCOMPARE(model->rowOf("sub/inner.txt"), -1);
+    window_->execute(Command::Expand);
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);
+    const QRect inner = tab->view()->visualRect(model->index(model->rowOf("sub/inner.txt"), 0));
+    QTest::mouseClick(tab->view()->viewport(), Qt::LeftButton, {}, QPoint(inner.left() + 3 * step, inner.center().y()));
+    QCOMPARE(tab->currentName(), QByteArray("sub/inner.txt"));
+    QVERIFY(model->rowOf("sub/inner.txt") >= 0);
+
+    // In Find results there is nothing to open: said, and nothing happens.
+    Tab* found = left()->newSearchTab(loc(a_), QStringLiteral("sub"));
+    QTRY_COMPARE(found->entryNames(), QStringList({"sub"}));
+    window_->execute(Command::Expand);
+    QVERIFY(shows(left(), QStringLiteral("Folders expand in a folder's own list")));
+    QCOMPARE(found->entryNames().size(), 1);
 }
 
 void WindowTest::revealFromALockedTab()
