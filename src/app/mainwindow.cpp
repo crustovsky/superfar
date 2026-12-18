@@ -28,6 +28,8 @@
 #include "tree.h"
 #include "uris.h"
 
+#include <QGuiApplication>
+#include <QScreen>
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
@@ -65,7 +67,11 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
     services_.jobs = strip_->queue();
     strip_->setHome([this]() -> QWidget* { return active_ ? active_->activeTab() : nullptr; });
     setWindowTitle(QStringLiteral("superfar"));
-    resize(config->windowSize().isValid() ? config->windowSize() : QSize(1100, 700));
+    // No larger than the screen, whatever the state file says.
+    QSize size = config->windowSize().isValid() ? config->windowSize() : QSize(1100, 700);
+    if (const QScreen* at = QGuiApplication::primaryScreen())
+        size = size.boundedTo(at->availableSize());
+    resize(size);
 
     panes_->setChildrenCollapsible(false);
     panes_->addWidget(left_);

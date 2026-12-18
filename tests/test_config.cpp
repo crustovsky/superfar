@@ -2,6 +2,7 @@
 #include "config.h"
 #include "core/match.h"
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -23,6 +24,7 @@ private Q_SLOTS:
     void columns();
     void handWrittenLists();
     void columnLayout();
+    void damagedState();
     void keyLinesWithSeveralKeys();
     void stateSeparate();
     void abbreviationMatch();
@@ -336,6 +338,31 @@ void ConfigTest::abbreviationMatch()
     QCOMPARE(core::matchRank(QStringLiteral("notes.txt"), QStringLiteral("nx")), -1);
     QCOMPARE(core::matchRank(QStringLiteral("bandcamp-download"), QStringLiteral("b-d")), 2);
     QCOMPARE(core::matchRank(QStringLiteral("notes.txt"), QStringLiteral("s.t")), 1);
+}
+
+void ConfigTest::damagedState()
+{
+    // A state file nobody wrote: a tab count that took 40 seconds to
+    // walk, a window larger than any screen (#161).
+    QTemporaryDir tmp;
+    const QString state = tmp.path() + "/state.ini";
+    {
+        QFile f(state);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[session]\nleft\\size=300000000\nleft\\1\\uri=file:///tmp\nright\\size=-5\n"
+                "leftActive=99999\n[window]\nsize=@Size(100000 100000)\n");
+    }
+    Config c(tmp.path() + "/superfar.ini", state);
+    QElapsedTimer timer;
+    timer.start();
+    const Config::Session session = c.session();
+    QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+    QCOMPARE(session.left.size(), 1);
+    QCOMPARE(session.left.first().uri, QStringLiteral("file:///tmp"));
+    QVERIFY(session.right.isEmpty());
+    QVERIFY(!session.valid);
+    QVERIFY(c.windowSize().width() <= 16384 && c.windowSize().height() <= 16384);
+    QVERIFY(c.windowSize().isValid());
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)
