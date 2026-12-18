@@ -81,6 +81,7 @@ void ListModel::reset(const core::Location& dir)
 {
     beginResetModel();
     dir_ = dir;
+    freshSizes_ = true;
     std::vector<core::Entry>().swap(entries_);  // clear() would keep capacity
     std::vector<quint32>().swap(rows_);
     std::vector<quint8>().swap(marked_);
@@ -197,12 +198,12 @@ void ListModel::requestSize(int row)
     if (!e.isDir())
         return;
     const auto have = dirCache_.constFind(e.name);
-    if (have != dirCache_.cend() && have->recursive)
-        return;
+    if (have != dirCache_.cend() && (have->recursive || have->link))
+        return;  // a link to a folder is never walked: its count is all there is
     if (dirPending_.value(e.name, false))
         return;
     dirPending_.insert(e.name, true);
-    sizer_->request(dir_, e.name, metaGeneration_, true);
+    sizer_->request(dir_, e.name, metaGeneration_, true, true);  // asked for by hand: walked now
 }
 
 void ListModel::pauseWork()
@@ -463,7 +464,7 @@ const core::DirSize* ListModel::dirSize(const core::Entry& entry) const
 {
     const auto it = dirCache_.constFind(entry.name);
     const core::DirSize* have = it != dirCache_.cend() ? &it.value() : nullptr;
-    if (have && (have->recursive || !recursive_))
+    if (have && (have->recursive || !recursive_ || have->link))
         return have;
     // Automatic work stays on local filesystems (rule 9); F3 may still
     // ask for a remote folder explicitly.
@@ -472,7 +473,7 @@ const core::DirSize* ListModel::dirSize(const core::Entry& entry) const
     const auto pending = dirPending_.constFind(entry.name);
     if (pending == dirPending_.cend() || (recursive_ && !pending.value())) {
         dirPending_.insert(entry.name, recursive_);
-        sizer_->request(dir_, entry.name, metaGeneration_, recursive_);
+        sizer_->request(dir_, entry.name, metaGeneration_, recursive_, freshSizes_);
     }
     return have;
 }

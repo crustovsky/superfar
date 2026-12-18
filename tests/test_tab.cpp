@@ -76,6 +76,7 @@ private Q_SLOTS:
     void findResultsAreRealPaths();
     void reloadDuringALoad();
     void filterSurvivesAReload();
+    void totalsAreWalkedAnewWhenAsked();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -396,6 +397,41 @@ void TabTest::filterSurvivesAReload()
     QCOMPARE(model->rowCount(), 1);  // sub/inner.txt
     load(tab, [&] { tab.navigate(loc(root_)); });
     QVERIFY(model->filter().isEmpty());
+}
+
+void TabTest::totalsAreWalkedAnewWhenAsked()
+{
+    // F3 on a folder showed the size it had the first time, whatever
+    // changed two levels down since (#164).
+    QVERIFY(QDir().mkpath(root_ + "/sub/deep"));
+    QVERIFY(QFile::link("sub", root_ + "/to-sub"));
+    Tab tab(services_);
+    tab.resize(600, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    auto* model = qobject_cast<ListModel*>(tab.view()->model());
+    const QModelIndex size = model->index(model->rowOf("sub"), ListModel::SizeColumn);
+    tab.view()->setCurrentIndex(size);
+    tab.execute(keymap::Command::View);  // F3 on a folder
+    QTRY_COMPARE(model->data(size, Qt::DisplayRole).toString(), QStringLiteral("2 bytes"));
+    write(root_ + "/sub/deep/more.txt", "12345678");
+    load(tab, [&] { tab.reload(); });
+    tab.execute(keymap::Command::View);
+    QTRY_COMPARE(model->data(size, Qt::DisplayRole).toString(), QStringLiteral("10 bytes"));
+
+    // A link to a folder has its target's count and no total, and being
+    // asked for one does not ask over and over.
+    tab.setRecursiveSizes(true);
+    const int row = model->rowOf("to-sub");
+    QVERIFY(row >= 0);
+    QTRY_COMPARE(model->data(model->index(row, ListModel::ItemsColumn), Qt::DisplayRole).toString(), QStringLiteral("2"));
+    QVERIFY(model->data(model->index(row, ListModel::SizeColumn), Qt::DisplayRole).toString().isEmpty());
+    QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+    for (int i = 0; i < 5; ++i) {
+        model->data(model->index(row, ListModel::ItemsColumn), Qt::DisplayRole);
+        QTest::qWait(30);
+    }
+    QCOMPARE(changed.count(), 0);
 }
 
 void TabTest::marksUnderAFilter()

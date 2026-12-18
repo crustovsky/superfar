@@ -7,7 +7,15 @@
 //
 // A walk never follows symlinks, never crosses onto another device and
 // counts a hard-linked file once. Partial totals arrive every 100 ms
-// while the walk runs, then one complete result.
+// while the walk runs, then one complete result. A folder asked for
+// through a link is never walked: it gets the count of what its target
+// holds, under the target's key.
+//
+// A count is exact by its key: a folder's mtime moves when its children
+// come or go. A total is not, a change two levels down leaves the root's
+// mtime alone, so a cached total is only as new as its walk. Whoever asks
+// because the user did (F3, a reload, entering the folder) asks for a
+// fresh one; a listing that came again by itself may take the cached.
 #pragma once
 
 #include "core/location.h"
@@ -31,6 +39,7 @@ struct DirSize {
     quint64 direct = 0;      // entries directly inside the folder
     quint64 unreadable = 0;  // folders that could not be listed
     bool recursive = false;  // a walk down the tree, or a direct count only
+    bool link = false;       // asked for through a link: a count, whatever was asked
     bool complete = false;   // false for a partial total while the walk runs
     bool ok = false;         // the folder itself could be read
 
@@ -72,7 +81,8 @@ public:
     ~DirSizer() override;
 
     // Counts the children of dir/name, or walks the whole tree below it.
-    void request(const Location& dir, const QByteArray& name, quint64 generation, bool recursive);
+    // fresh: a total is walked anew, not taken from the cache.
+    void request(const Location& dir, const QByteArray& name, quint64 generation, bool recursive, bool fresh = false);
     // Drops every request in flight; running walks stop at the next entry.
     void cancelAll();
 

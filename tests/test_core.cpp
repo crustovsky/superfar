@@ -81,6 +81,7 @@ private Q_SLOTS:
     void metadata();
     void dirSizeCount();
     void dirSizeWalk();
+    void dirSizeOfALinkAndStaleTotals();
     void dirSizeCancel();
     void dirSizeQuitDuringAWalk();
     void readerWindows();
@@ -116,7 +117,7 @@ namespace {
 
 // Asks the pool for one folder and returns the complete result.
 core::DirSize sizeOf(core::DirSizePool& pool, const core::Location& dir, const QByteArray& name,
-                     bool recursive, int* partials = nullptr)
+                     bool recursive, int* partials = nullptr, bool fresh = false)
 {
     core::DirSizer sizer(&pool);
     core::DirSize got;
@@ -132,7 +133,7 @@ core::DirSize sizeOf(core::DirSizePool& pool, const core::Location& dir, const Q
                              ++*partials;
                          }
                      });
-    sizer.request(dir, name, 5, recursive);
+    sizer.request(dir, name, 5, recursive, fresh);
     while (!done)
         QTest::qWait(5);
     return got;
@@ -408,6 +409,48 @@ void CoreTest::dirSizeWalk()
     const core::DirSize after = sizeOf(pool, dir, "top", true);
     QCOMPARE(after.bytes, walk.bytes + 9);
     QCOMPARE(after.direct, 5u);
+}
+
+void CoreTest::dirSizeOfALinkAndStaleTotals()
+{
+    // A row that is a link to a folder was walked through the link
+    // (rule 9) and cached under the link's own inode and time, which
+    // never change (#164).
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString d = tmp.path();
+    QVERIFY(QDir(d).mkpath("real/sub/deep"));
+    touch(d + "/real/a", QByteArray(100, 'a'));
+    touch(d + "/real/sub/b", QByteArray(200, 'b'));
+    QVERIFY(QFile::link("real", d + "/link"));
+    QVERIFY(QFile::link("nowhere", d + "/broken"));
+    const core::Location dir = core::Location::fromPath(QFile::encodeName(d));
+    core::DirSizePool pool;
+
+    core::DirSize link = sizeOf(pool, dir, "link", true);
+    QVERIFY(link.ok && link.link);
+    QVERIFY(!link.recursive);  // counted, not walked
+    QCOMPARE(link.direct, 2u);
+    QCOMPARE(link.bytes, 0u);
+    // The target changes; the link itself does not.
+    touch(d + "/real/new", QByteArray(9, 'n'));
+    link = sizeOf(pool, dir, "link", false);
+    QCOMPARE(link.direct, 3u);
+    QVERIFY(link.link);
+    // The same folder by its own name is not a link, cached or not.
+    const core::DirSize real = sizeOf(pool, dir, "real", false);
+    QCOMPARE(real.direct, 3u);
+    QVERIFY(!real.link);
+    QVERIFY(!sizeOf(pool, dir, "broken", true).ok);
+
+    // A total is cached by the root's mtime, which a change two levels
+    // down leaves alone: one asked for afresh is walked again.
+    const core::DirSize before = sizeOf(pool, dir, "real", true);
+    QCOMPARE(before.bytes, 309u);
+    touch(d + "/real/sub/deep/c", QByteArray(50, 'c'));
+    QCOMPARE(sizeOf(pool, dir, "real", true).bytes, 309u);  // as cached: for a listing that came by itself
+    QCOMPARE(sizeOf(pool, dir, "real", true, nullptr, true).bytes, 359u);
+    QCOMPARE(sizeOf(pool, dir, "real", true).bytes, 359u);  // and the cache has the new one
 }
 
 void CoreTest::dirSizeCancel()
