@@ -3,6 +3,7 @@
 // unnoticed before: the tree's keys and drops reaching the window, the
 // tab strip's and the tree's right-click menus, the column list driven
 // from the keyboard, the function bar's layers.
+#include "core/jobs/transfer.h"
 #include "packpanel.h"
 #include "syncpanel.h"
 #include "attributesedit.h"
@@ -153,6 +154,8 @@ private Q_SLOTS:
     void abortAtAQuestion();
     void syncPanel();
     void packPanelEnterPacksOnce();
+    void aQuestionWaitsItsTurn();
+    void focusComesBackToTheList();
     void archivePasswords();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
@@ -1058,6 +1061,92 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::aQuestionWaitsItsTurn()
+{
+    // A job's question that arrives while a prompt is typed in took the
+    // keys: the next Space answered it (#149). It waits now, and has
+    // them when the prompt is done.
+    write(b_ + "/one.txt", "old one");
+    write(b_ + "/two.txt", "old two");
+    Tab* tab = left()->activeTab();
+    window_->execute(Command::MarkAll);
+    window_->execute(Command::Copy);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    auto* first = window_->findChild<ConflictBar*>();
+    QVERIFY(first->isAncestorOf(QApplication::focusWidget()));  // from the list it takes them
+    QCOMPARE(qobject_cast<QPushButton*>(QApplication::focusWidget())->text(), QStringLiteral("&Overwrite"));
+
+    window_->execute(Command::Mkdir);
+    QTRY_VERIFY(promptEdit());
+    QTRY_VERIFY(promptEdit()->hasFocus());
+    QTest::keyClicks(promptEdit(), QStringLiteral("my"));
+    // The first question is answered with the mouse; the second arrives.
+    buttonOf<QPushButton>(first, QStringLiteral("&Skip"))->click();
+    const auto second = [&]() -> ConflictBar* {
+        for (ConflictBar* bar : window_->findChildren<ConflictBar*>())
+            if (bar != first && bar->isVisible())
+                return bar;
+        return nullptr;
+    };
+    QTRY_VERIFY(second());
+    QTest::qWait(50);  // time for it to take the keys, if it would
+    QVERIFY(promptEdit()->hasFocus());
+    QTest::keyClicks(QApplication::focusWidget(), QStringLiteral(" folder"));
+    QCOMPARE(promptEdit()->text(), QStringLiteral("my folder"));
+    QCOMPARE(read(b_ + "/two.txt"), QByteArray("old two"));
+    // The prompt is done: now it is the question's turn.
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QDir(a_ + "/my folder").exists());
+    QTRY_VERIFY(second() && second()->isAncestorOf(QApplication::focusWidget()));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);  // skip
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QCOMPARE(read(b_ + "/two.txt"), QByteArray("old two"));
+    if (auto* log = window_->findChild<LogBar*>())
+        QTest::keyClick(log, Qt::Key_Escape);
+    QTRY_VERIFY(tab->view()->hasFocus());
+
+    // The answer under Enter is never the one that loses something.
+    core::Conflict c;
+    c.name = QStringLiteral("x");
+    c.targetPath = QStringLiteral("/somewhere/x");
+    QCOMPARE(qobject_cast<QPushButton*>(ConflictBar(c).focusProxy())->text(), QStringLiteral("&Overwrite"));
+    c.cannotUndo = true;
+    QCOMPARE(qobject_cast<QPushButton*>(ConflictBar(c).focusProxy())->text(), QStringLiteral("&Skip"));
+    core::Failure f;
+    QCOMPARE(qobject_cast<QPushButton*>(ErrorBar(QStringLiteral("trash"), f).focusProxy())->text(), QStringLiteral("&Retry"));
+    f.offerDelete = true;
+    QCOMPARE(qobject_cast<QPushButton*>(ErrorBar(QStringLiteral("trash"), f).focusProxy())->text(), QStringLiteral("&Skip"));
+}
+
+void WindowTest::focusComesBackToTheList()
+{
+    // A question that came while another program was in front: once it
+    // is answered the keys are in the active list, not somewhere along
+    // the focus chain (#149).
+    write(b_ + "/one.txt", "old one");
+    Tab* tab = left()->activeTab();
+    tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf("one.txt")), 0));
+    QWidget elsewhere;
+    elsewhere.show();
+    elsewhere.activateWindow();
+    QTRY_VERIFY(!window_->isActiveWindow());
+    QCOMPARE(QApplication::focusWidget(), nullptr);
+    Q_EMIT left()->runJobs({new core::TransferJob({core::Location::fromPath(QFile::encodeName(a_ + "/one.txt"))},
+                                                  core::Location::fromPath(QFile::encodeName(b_)), false)});
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    buttonOf<QPushButton>(window_->findChild<ConflictBar*>(), QStringLiteral("&Skip"))->click();
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    if (auto* log = window_->findChild<LogBar*>())
+        buttonOf<QPushButton>(log, QStringLiteral("&Close"))->click();
+    QTest::qWait(50);
+    elsewhere.hide();
+    window_->activateWindow();
+    QTRY_VERIFY(window_->isActiveWindow());
+    QTRY_COMPARE(QApplication::focusWidget(), tab->view());
 }
 
 void WindowTest::packPanelEnterPacksOnce()

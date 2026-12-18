@@ -7,6 +7,11 @@
 #include "jobs/format.h"
 #include "openwith.h"
 
+#include <QAbstractSpinBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QApplication>
 #include <QLabel>
 #include <QProgressBar>
@@ -197,6 +202,12 @@ JobStrip::JobStrip(QWidget* parent)
     , layout_(new QVBoxLayout(this))
     , queue_(new core::JobQueue(this))
 {
+    // A bar that waits takes the keys when they are free again: the
+    // prompt was closed, the path was entered, the rename is done.
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+        if (now && !waiting_.empty())
+            QTimer::singleShot(0, this, &JobStrip::offerFocus);
+    });
     layout_->setContentsMargins(0, 0, 0, 0);
     layout_->setSpacing(1);
     hide();
@@ -251,7 +262,7 @@ void JobStrip::addJob(core::Job* job, bool queued)
             job->answerConflict(a, all);
             removeBar(bar);
         });
-        showBar(bar, row);
+        showBar(bar, Arrival::Unasked, row);
     });
     connect(job, &core::Job::failure, this, [this, job, row](const core::Failure& f) {
         auto* bar = new ErrorBar(job->title().toLower(), f, this);
@@ -261,7 +272,7 @@ void JobStrip::addJob(core::Job* job, bool queued)
             job->answerError(a, all);
             removeBar(bar);
         });
-        showBar(bar, row);
+        showBar(bar, Arrival::Unasked, row);
     });
     connect(job, &core::Job::passwordNeeded, this, [this, job, row](const QString& what, bool again) {
         auto* bar = new AuthBar(what, again, tr("&Extract"), this);
@@ -276,7 +287,7 @@ void JobStrip::addJob(core::Job* job, bool queued)
             job->abort();
             removeBar(bar);
         });
-        showBar(bar, row);
+        showBar(bar, Arrival::Unasked, row);
     });
     connect(job, &core::Job::finished, this, [this, job, row] {
         if (QWidget* open = row->question())  // aborted from the row instead of answered
@@ -297,7 +308,7 @@ void JobStrip::addJob(core::Job* job, bool queued)
                 title += tr(", %1 overwritten for good").arg(overwritten);
             auto* bar = new LogBar(title, job->log(), this);
             connect(bar, &LogBar::closed, this, [this, bar] { removeBar(bar); });
-            showBar(bar);
+            showBar(bar, Arrival::Unasked);
         }
         updateVisibility();
         Q_EMIT jobFinished(job);
@@ -314,7 +325,7 @@ PromptBar* JobStrip::prompt(const QString& message, const QString& okLabel, std:
         bar->offerQueue();
     connect(bar, &PromptBar::accepted, this, [this, bar] { removeBar(bar); });
     connect(bar, &PromptBar::rejected, this, [this, bar] { removeBar(bar); });
-    showBar(bar);
+    showBar(bar, Arrival::Asked);
     return bar;
 }
 
@@ -323,7 +334,7 @@ ChoiceBar* JobStrip::choose(const QString& message, const QStringList& items)
     auto* bar = new ChoiceBar(message, items, this);
     connect(bar, &ChoiceBar::chosen, this, [this, bar] { removeBar(bar); });
     connect(bar, &ChoiceBar::rejected, this, [this, bar] { removeBar(bar); });
-    showBar(bar);
+    showBar(bar, Arrival::Asked);
     return bar;
 }
 
@@ -331,7 +342,7 @@ CheckBar* JobStrip::checks(const QString& message)
 {
     auto* bar = new CheckBar(message, this);
     connect(bar, &CheckBar::closed, this, [this, bar] { removeBar(bar); });
-    showBar(bar);
+    showBar(bar, Arrival::Asked);
     return bar;
 }
 
@@ -341,7 +352,7 @@ AuthBar* JobStrip::auth(const QString& message, const QString& user, const QStri
     auto* bar = new AuthBar(message, user, domain, needUser, needDomain, needPassword, anonymousOk, this);
     connect(bar, &AuthBar::answered, this, [this, bar] { removeBar(bar); });
     connect(bar, &AuthBar::rejected, this, [this, bar] { removeBar(bar); });
-    showBar(bar);
+    showBar(bar, Arrival::Unasked);
     return bar;
 }
 
@@ -350,7 +361,7 @@ AuthBar* JobStrip::archivePassword(const QString& archive, bool again)
     auto* bar = new AuthBar(archive, again, tr("&Open"), this);
     connect(bar, &AuthBar::answered, this, [this, bar] { removeBar(bar); });
     connect(bar, &AuthBar::rejected, this, [this, bar] { removeBar(bar); });
-    showBar(bar);
+    showBar(bar, Arrival::Unasked);
     return bar;
 }
 
@@ -359,7 +370,7 @@ GoToBar* JobStrip::goTo()
     auto* bar = new GoToBar(this);
     connect(bar, &GoToBar::chosen, this, [this, bar] { removeBar(bar); });
     connect(bar, &GoToBar::rejected, this, [this, bar] { removeBar(bar); });
-    showBar(bar);
+    showBar(bar, Arrival::Asked);
     return bar;
 }
 
@@ -369,33 +380,76 @@ OpenWithBar* JobStrip::openWith(const QString& title, std::vector<core::AppChoic
     connect(bar, &OpenWithBar::appChosen, this, [this, bar] { removeBar(bar); });
     connect(bar, &OpenWithBar::commandTyped, this, [this, bar] { removeBar(bar); });
     connect(bar, &OpenWithBar::rejected, this, [this, bar] { removeBar(bar); });
-    showBar(bar);
+    showBar(bar, Arrival::Asked);
     return bar;
 }
 
-void JobStrip::showBar(QWidget* bar, QWidget* under)
+// True while the keys are in use where a bar must not take them: text
+// is being typed (a prompt, the path, the command line, a rename), or
+// another bar is being answered.
+bool JobStrip::engaged(const QWidget* focus) const
 {
+    if (!focus)
+        return false;
+    if (isAncestorOf(focus))
+        return true;
+    return qobject_cast<const QLineEdit*>(focus) || qobject_cast<const QComboBox*>(focus)
+        || qobject_cast<const QAbstractSpinBox*>(focus) || qobject_cast<const QPlainTextEdit*>(focus)
+        || qobject_cast<const QTextEdit*>(focus);
+}
+
+void JobStrip::showBar(QWidget* bar, Arrival arrival, QWidget* under)
+{
+    // The window's own idea of its focus: the application's is null
+    // while another program is in front.
+    QWidget* focus = window()->focusWidget();
     if (bars_ == 0)
-        returnFocus_ = QApplication::focusWidget();
+        returnFocus_ = focus;
     ++bars_;
     if (auto* row = qobject_cast<JobRow*>(under))
         row->addBar(bar);
     else
         layout_->addWidget(bar);
     updateVisibility();
-    bar->setFocus();
+    if (arrival == Arrival::Unasked && engaged(focus))
+        waiting_.emplace_back(bar);
+    else
+        bar->setFocus();
 }
 
 void JobStrip::removeBar(QWidget* bar)
 {
     --bars_;
+    std::erase(waiting_, bar);
     // Focus goes back first: hiding a focused widget would otherwise send
-    // it along the focus chain, into the tree.
-    if (bars_ == 0 && returnFocus_)
-        returnFocus_->setFocus();
+    // it along the focus chain, into the tree. Back to where it was, and
+    // to the active list when that is gone or was never known.
+    const QWidget* focus = window()->focusWidget();
+    if (!focus || bar == focus || bar->isAncestorOf(focus)) {
+        QWidget* back = returnFocus_;
+        if (!back || !back->isVisibleTo(window()) || !back->isEnabled() || isAncestorOf(back))
+            back = home_ ? home_() : nullptr;
+        if (back)
+            back->setFocus();
+    }
     bar->hide();
     bar->deleteLater();
     updateVisibility();
+    // After whoever closed the bar has done what it does with the focus.
+    if (!waiting_.empty())
+        QTimer::singleShot(0, this, &JobStrip::offerFocus);
+}
+
+// The first bar that still waits gets the keys, once nobody is using them.
+void JobStrip::offerFocus()
+{
+    const QWidget* focus = window()->focusWidget();
+    std::erase_if(waiting_, [focus](const QPointer<QWidget>& b) { return !b || (focus && b->isAncestorOf(focus)); });
+    if (waiting_.empty() || engaged(focus))
+        return;
+    QWidget* bar = waiting_.front();
+    waiting_.erase(waiting_.begin());
+    bar->setFocus();
 }
 
 void JobStrip::updateVisibility()

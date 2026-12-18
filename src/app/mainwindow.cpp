@@ -63,6 +63,7 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
     , sessionTimer_(new QTimer(this))
 {
     services_.jobs = strip_->queue();
+    strip_->setHome([this]() -> QWidget* { return active_ ? active_->activeTab() : nullptr; });
     setWindowTitle(QStringLiteral("superfar"));
     resize(config->windowSize().isValid() ? config->windowSize() : QSize(1100, 700));
 
