@@ -130,6 +130,7 @@ private Q_SLOTS:
     void extractLiteralNames();
     void packSkipPauseAndFailure();
     void deleteForAllStillReports();
+    void sameFileByAnotherPath();
     void stoppedCopyLeavesNothing();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
@@ -1526,6 +1527,44 @@ void JobsTest::wrongPasswordTheZipTakes()
     QCOMPARE(damaged.log().size(), 1u);
     QVERIFY2(damaged.log().front().path.endsWith(QStringLiteral("/t.zip/x.txt")), qPrintable(damaged.log().front().path));
     QVERIFY(!QFile::exists(tmp.path() + "/again/x.txt"));  // no rubbish placed
+}
+
+void JobsTest::sameFileByAnotherPath()
+{
+    // link -> a: the two paths differ as text and are one place (#148).
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/a/sub"));
+    write(tmp.path() + "/a/f", "content");
+    QVERIFY(QFile::link(tmp.path() + "/a", tmp.path() + "/link"));
+    const auto run = [&](const QString& source, const QString& into, bool move) {
+        core::TransferJob job({loc(source)}, loc(into), move);
+        job.setConflictPolicy(core::ConflictAction::Overwrite);
+        connect(&job, &core::Job::failure, &job, [&job] { job.answerError(core::ErrorAction::Skip, false); });
+        runJob(job);
+        QStringList messages;
+        for (const core::LogEntry& e : job.log())
+            messages << e.message;
+        return messages;
+    };
+    // A file onto itself: Overwrite used to put it in the trash first,
+    // and then had nothing to copy.
+    for (const bool move : {false, true}) {
+        QCOMPARE(run(tmp.path() + "/a/f", tmp.path() + "/link", move), QStringList{"source and target are the same"});
+        QCOMPARE(read(tmp.path() + "/a/f"), QByteArray("content"));
+    }
+    // And a hard link of it, as cp says too.
+    QVERIFY(QDir().mkpath(tmp.path() + "/b"));
+    QCOMPARE(::link(QFile::encodeName(tmp.path() + "/a/f").constData(), QFile::encodeName(tmp.path() + "/b/f").constData()), 0);
+    QCOMPARE(run(tmp.path() + "/a/f", tmp.path() + "/b", false), QStringList{"source and target are the same"});
+    QCOMPARE(read(tmp.path() + "/b/f"), QByteArray("content"));
+    // A folder onto itself, and into itself by the other road.
+    QCOMPARE(run(tmp.path() + "/a/sub", tmp.path() + "/link", false), QStringList{"source and target are the same"});
+    QCOMPARE(run(tmp.path() + "/a", tmp.path() + "/link/sub", false), QStringList{"cannot copy a folder into itself"});
+    QCOMPARE(run(tmp.path() + "/a", tmp.path() + "/link", true), QStringList{"cannot copy a folder into itself"});
+    QVERIFY(QDir(tmp.path() + "/a/sub").isEmpty());
+    // A link to a folder is copied as a link: next to its target is fine.
+    QCOMPARE(run(tmp.path() + "/link", tmp.path() + "/a/sub", false), QStringList{});
+    QVERIFY(QFileInfo(tmp.path() + "/a/sub/link").isSymLink());
 }
 
 void JobsTest::deleteForAllStillReports()
