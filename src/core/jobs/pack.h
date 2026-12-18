@@ -2,7 +2,9 @@
 // process; the archive's extension picks the format (-a), options go to
 // bsdtar's --options. Names are written NUL-separated to a list file,
 // so a name starting with a dash is a name. The scan walks the items
-// for the totals; bsdtar's -v on stderr then reports each member.
+// for the totals; bsdtar's -v on stderr then reports each member. Pause
+// stops the tool, Skip does nothing (canSkip), and a pack that fails or
+// is aborted takes its archive away.
 #pragma once
 
 #include "core/jobs/job.h"

@@ -90,6 +90,8 @@ public:
     void setPaused(bool paused);
     bool paused() const { return paused_; }
     void skip();
+    // False where the job is one item and Skip would be Abort by another name.
+    bool canSkip() const { return kind_ != JobKind::Pack; }
     void abort();
     void setUnattended(bool on) { unattended_ = on; }
     bool unattended() const { return unattended_; }

@@ -7,6 +7,11 @@
 #include <QHash>
 #include <QStringList>
 #include <QTemporaryFile>
+#include <cerrno>
+#include <csignal>
+#include <gio/gunixinputstream.h>
+#include <poll.h>
+#include <unistd.h>
 
 namespace core {
 
@@ -14,6 +19,7 @@ namespace {
 
 const char* const kScanAttrs = "standard::name,standard::type,standard::size";
 const char* const kConflictAttrs = "standard::type,standard::size,time::modified";
+constexpr int kPollMs = 100;
 
 } // namespace
 
@@ -164,16 +170,13 @@ void PackJob::run()
     }
 
     // One line per member on stderr ("a path"); anything else is a
-    // warning or an error, kept for the log.
-    GCancellable* cancel = beginItem();
-    GPtr<GDataInputStream> lines(g_data_input_stream_new(g_subprocess_get_stderr_pipe(proc.get())));
+    // warning or an error, kept for the log. The pipe is polled, never
+    // waited on: Abort is seen at once, and Pause stops the tool itself
+    // (not reading would stop it only when the pipe is full). Skip has
+    // nothing to act on: there is one archive.
+    const int fd = g_unix_input_stream_get_fd(G_UNIX_INPUT_STREAM(g_subprocess_get_stderr_pipe(proc.get())));
     QStringList problems;
-    while (waitIfPaused()) {
-        gsize len = 0;
-        GStr line(g_data_input_stream_read_line(lines.get(), &len, cancel, nullptr));
-        if (!line)
-            break;  // the end, or aborted
-        const QByteArray text(line.get(), static_cast<qsizetype>(len));
+    const auto line = [&](const QByteArray& text) {
         if (text.startsWith("a ")) {
             const QByteArray member = text.mid(2);
             ++p.itemsDone;
@@ -183,21 +186,52 @@ void PackJob::run()
         } else if (!text.trimmed().isEmpty()) {
             problems << QString::fromUtf8(text).trimmed();
         }
-    }
-    if (isAborted()) {
-        g_subprocess_force_exit(proc.get());
-        g_subprocess_wait(proc.get(), nullptr, nullptr);
-        g_file_delete(target.gfile(), nullptr, nullptr);  // a partial archive is worth nothing
-        logSkip(target.displayPath());
-    } else {
-        g_subprocess_wait(proc.get(), nullptr, nullptr);
-        if (!g_subprocess_get_successful(proc.get())) {
-            logFail(target.displayPath(), problems.isEmpty() ? tr("bsdtar failed") : problems.join(QLatin1Char('\n')));
-        } else {
-            p.itemsDone = p.itemsTotal;
-            p.bytesDone = p.bytesTotal;
-            record(UndoItem::created(target));
+    };
+    QByteArray buffer;
+    char chunk[16384];
+    bool ended = false;  // by itself: it closed its end
+    while (!isAborted()) {
+        if (paused()) {
+            g_subprocess_send_signal(proc.get(), SIGSTOP);
+            waitIfPaused();
+            g_subprocess_send_signal(proc.get(), SIGCONT);
+            continue;
         }
+        struct pollfd pfd {fd, POLLIN, 0};
+        const int ready = ::poll(&pfd, 1, kPollMs);
+        if (ready < 0 && errno != EINTR)
+            break;
+        if (ready <= 0)
+            continue;
+        const ssize_t n = ::read(fd, chunk, sizeof chunk);
+        if (n < 0 && errno == EINTR)
+            continue;
+        ended = n == 0;
+        if (n <= 0)
+            break;
+        buffer.append(chunk, n);
+        qsizetype start = 0;
+        for (qsizetype nl; (nl = buffer.indexOf('\n', start)) >= 0; start = nl + 1)
+            line(buffer.mid(start, nl - start));
+        buffer.remove(0, start);
+    }
+    line(buffer);
+    // Never wait for a tool that may be waiting for its reader.
+    if (!ended)
+        g_subprocess_force_exit(proc.get());
+    g_subprocess_wait(proc.get(), nullptr, nullptr);
+    if (ended && !isAborted() && g_subprocess_get_successful(proc.get())) {
+        p.itemsDone = p.itemsTotal;
+        p.bytesDone = p.bytesTotal;
+        record(UndoItem::created(target));
+    } else {
+        // Part of an archive, or one that lacks what could not be read,
+        // looks like the whole one: it is worth nothing.
+        g_file_delete(target.gfile(), nullptr, nullptr);
+        if (isAborted())
+            logSkip(target.displayPath());
+        else
+            logFail(target.displayPath(), problems.isEmpty() ? tr("bsdtar failed") : problems.join(QLatin1Char('\n')));
     }
     finish();
 }

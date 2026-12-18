@@ -119,6 +119,7 @@ JobPanel::JobPanel(core::Job* job, QWidget* parent)
     current_->setTextVisible(false);
     overall_->setTextVisible(true);
 
+    skip->setEnabled(job_->canSkip());
     connect(skip, &QToolButton::clicked, job_, &core::Job::skip);
     connect(pause_, &QToolButton::toggled, job_, &core::Job::setPaused);
     connect(unattended_, &QToolButton::toggled, job_, &core::Job::setUnattended);

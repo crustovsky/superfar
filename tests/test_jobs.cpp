@@ -128,6 +128,7 @@ private Q_SLOTS:
     void extractEncrypted_data();
     void wrongPasswordTheZipTakes();
     void extractLiteralNames();
+    void packSkipPauseAndFailure();
     void stoppedCopyLeavesNothing();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
@@ -1524,6 +1525,101 @@ void JobsTest::wrongPasswordTheZipTakes()
     QCOMPARE(damaged.log().size(), 1u);
     QVERIFY2(damaged.log().front().path.endsWith(QStringLiteral("/t.zip/x.txt")), qPrintable(damaged.log().front().path));
     QVERIFY(!QFile::exists(tmp.path() + "/again/x.txt"));  // no rubbish placed
+}
+
+void JobsTest::packSkipPauseAndFailure()
+{
+    // One archive has nothing to skip, a paused pack stops packing, and
+    // a pack that failed leaves no archive that looks whole (#145).
+    QTemporaryDir tmp;
+    const QString root = tmp.path() + "/src";
+    QVERIFY(QDir().mkpath(root));
+    QVERIFY(QDir().mkpath(tmp.path() + "/out"));
+    write(root + "/a.txt", "aaa");
+    {
+        // A member that cannot be packed: what bsdtar made of the rest
+        // is not the archive that was asked for.
+        const QString tar = tmp.path() + "/out/part.tar";
+        core::PackJob job(loc(root), {"a.txt", "gone.txt"}, loc(tar), {});
+        runJob(job);
+        if (!job.log().empty() && job.log().front().message.contains(QLatin1String("not installed")))
+            QSKIP("bsdtar not available");
+        QCOMPARE(job.log().size(), 1u);
+        QCOMPARE(job.log().front().kind, core::LogEntry::Kind::Failed);
+        QVERIFY2(job.log().front().message.contains(QLatin1String("gone.txt")), qPrintable(job.log().front().message));
+        QVERIFY(!QFile::exists(tar));
+        QVERIFY(job.undoItems().empty());
+    }
+
+    // Stand-ins from here on, called as bsdtar -a -cvf <archive> ...
+    QVERIFY(QDir().mkpath(tmp.path() + "/bin"));
+    const QByteArray path = qgetenv("PATH");
+    qputenv("PATH", QFile::encodeName(tmp.path() + "/bin") + ':' + path);
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    const auto standIn = [&](const QByteArray& script) {
+        QFile::remove(tmp.path() + "/bin/bsdtar");
+        write(tmp.path() + "/bin/bsdtar", "#!/bin/sh\n" + script);
+        return QFile::setPermissions(tmp.path() + "/bin/bsdtar", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    };
+    {
+        // Two members, then more lines than a pipe holds. Skip between
+        // them used to end the reading: the tool blocked on its output
+        // and the job waited for it for ever.
+        QVERIFY(standIn("echo 'a one' >&2\nsleep 0.1\necho 'a two' >&2\nsleep 0.3\n"
+                        "yes 'a filler' | head -n 40000 >&2\n: > \"$3\"\n"));
+        const QString tar = tmp.path() + "/out/many.tar";
+        core::PackJob job(loc(root), {"a.txt"}, loc(tar), {});
+        QVERIFY(!job.canSkip());
+        bool skipped = false;
+        connect(&job, &core::Job::progress, &job, [&](const core::JobProgress& p) {
+            if (!skipped && p.itemsDone > 0) {
+                skipped = true;
+                job.skip();
+            }
+        });
+        QSignalSpy done(&job, &core::Job::finished);
+        job.start();
+        QVERIFY(done.wait(20000));
+        QVERIFY(skipped);
+        QVERIFY2(job.log().empty(), job.log().empty() ? "" : qPrintable(job.log().front().message));
+        QVERIFY(QFile::exists(tar));
+    }
+    {
+        // Writes its archive at once: paused before it starts, it must
+        // not get that far.
+        QVERIFY(standIn(": > \"$3\"\necho 'a a.txt' >&2\n"));
+        const QString tar = tmp.path() + "/out/paused.tar";
+        core::PackJob job(loc(root), {"a.txt"}, loc(tar), {});
+        connect(&job, &core::Job::progress, &job, [&](const core::JobProgress& p) {
+            if (p.phase == core::JobProgress::Phase::Scanning)
+                job.setPaused(true);
+        }, Qt::DirectConnection);  // in the worker, before it starts the tool
+        QSignalSpy done(&job, &core::Job::finished);
+        job.start();
+        QTest::qWait(600);
+        QVERIFY(job.paused());
+        QVERIFY(done.isEmpty());
+        QVERIFY(!QFile::exists(tar));
+        job.setPaused(false);
+        QVERIFY(done.wait(5000));
+        QVERIFY(job.log().empty());
+        QVERIFY(QFile::exists(tar));
+    }
+    {
+        // Abort takes the tool and its archive away.
+        QVERIFY(standIn(": > \"$3\"\necho 'a one' >&2\nsleep 0.1\necho 'a two' >&2\nsleep 30\n"));
+        const QString tar = tmp.path() + "/out/aborted.tar";
+        core::PackJob job(loc(root), {"a.txt"}, loc(tar), {});
+        connect(&job, &core::Job::progress, &job, [&](const core::JobProgress& p) {
+            if (p.itemsDone > 0)
+                job.abort();
+        });
+        QSignalSpy done(&job, &core::Job::finished);
+        job.start();
+        QVERIFY(done.wait(5000));
+        QVERIFY(job.aborted());
+        QVERIFY(!QFile::exists(tar));
+    }
 }
 
 void JobsTest::stoppedCopyLeavesNothing()
