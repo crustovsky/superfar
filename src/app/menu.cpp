@@ -48,6 +48,7 @@ const std::vector<Group>& groups()
             {Command::None, ""},
             {Command::CopyClip, "&Copy to clipboard"}, {Command::CutClip, "Cu&t to clipboard"},
             {Command::Paste, "&Paste"},
+            {Command::CopyPath, "Copy the pat&h as text"}, {Command::CopyName, "Copy the &name as text"},
         }},
         {"&Go", {
             {Command::GoUp, "&Up"}, {Command::Back, "Bac&k"}, {Command::Forward, "For&ward"},
@@ -100,6 +101,7 @@ const std::vector<Entry>& contextEntries(Context context)
         {Command::Trash}, {Command::DeletePermanent},
         {Command::None},
         {Command::CopyClip}, {Command::CutClip}, {Command::Paste},
+        {Command::CopyPath}, {Command::CopyName},
         {Command::None},
         {Command::Properties},
     };
@@ -113,6 +115,7 @@ const std::vector<Entry>& contextEntries(Context context)
         {Command::Restore, "Re&store"}, {Command::DeletePermanent},
         {Command::None},
         {Command::View}, {Command::Preview}, {Command::Properties},
+        {Command::CopyPath}, {Command::CopyName},
         {Command::None},
         {Command::EmptyTrash},
     };

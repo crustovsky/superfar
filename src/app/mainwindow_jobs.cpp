@@ -131,6 +131,31 @@ void MainWindow::copyToClipboard(bool cut)
                              : tr("%1 copied").arg(counted(static_cast<qint64>(files.size()), tr("item"), tr("items"))));
 }
 
+void MainWindow::copyAsText(bool names)
+{
+    const Tab* tab = active_->activeTab();
+    QStringList lines;
+    if (tab->isArchive()) {
+        // A member has no path of its own: the archive's, and its below.
+        const QString archive = QFile::decodeName(tab->archiveFile().path());
+        for (const QByteArray& member : tab->archiveMembers())
+            lines << (names ? QFile::decodeName(member.mid(member.lastIndexOf('/') + 1))
+                            : archive + QLatin1Char('/') + QFile::decodeName(member));
+    } else {
+        for (const core::Location& item : tab->selectedLocations())
+            lines << (names           ? QFile::decodeName(item.basename())
+                      : item.isNative() ? QFile::decodeName(item.path())
+                                        : item.uri());
+    }
+    if (lines.isEmpty())
+        return;
+    QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
+    const qint64 n = lines.size();
+    active_->showMessage(n == 1 ? tr("Copied as text: %1").arg(lines.first())
+                         : names ? tr("Copied as text: %1").arg(counted(n, tr("name"), tr("names")))
+                                 : tr("Copied as text: %1").arg(counted(n, tr("path"), tr("paths"))));
+}
+
 void MainWindow::paste()
 {
     if (active_->activeTab()->isArchive()) {

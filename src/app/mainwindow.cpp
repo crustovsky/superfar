@@ -483,6 +483,12 @@ void MainWindow::execute(keymap::Command command)
     case Command::CutClip:
         copyToClipboard(true);
         return;
+    case Command::CopyPath:
+        copyAsText(false);
+        return;
+    case Command::CopyName:
+        copyAsText(true);
+        return;
     case Command::Paste:
         paste();
         return;

@@ -134,7 +134,7 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Ctrl+Space focuses the command line, which runs in the active tab's
   directory in a terminal (xdg-terminal-exec, else $TERMINAL, else a known
   one) and holds the window until Enter; Ctrl+Enter inserts the name; Alt+F3
-  that terminal there
+  that terminal there; Ctrl+Shift+F5 (Ctrl+Shift+C) / F6 copy paths / names as text
 - Ctrl+F4 (Ctrl+Q) preview (Ctrl+Home / PgUp / PgDown / End page a PDF or
   seek, Ctrl+P plays, Ctrl+M mutes video, Ctrl+0 zooms); Ctrl+C / X / V cross apps
 

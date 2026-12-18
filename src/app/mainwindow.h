@@ -88,6 +88,7 @@ private:
     void runCommand(const QString& command);
     void openTerminal();  // Alt+F3: the terminal, in the active tab's folder
     void copyToClipboard(bool cut);
+    void copyAsText(bool names);  // the marked items' paths, or their names, one per line
     void paste();
     void transfer(const std::vector<core::Location>& sources, const core::Location& target, bool move);
     void promptPath();

@@ -87,6 +87,8 @@ enum class Command {
     Forward,           // Alt+Right: and the one it came back from
     Restore,           // Ctrl+Shift+F7: the marked items of the trash back where they were
     EmptyTrash,        // Ctrl+Shift+F8: everything in the trash, for good
+    CopyPath,          // Ctrl+Shift+F5: the paths of the marked items, as text
+    CopyName,          // Ctrl+Shift+F6: their names
 };
 
 Command lookup(const QKeySequence& key);

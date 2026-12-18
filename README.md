@@ -140,8 +140,8 @@ at its left end:
 | **F2** | rename | multi-rename | right pane | properties | forward |
 | **F3** | view | open with | tree | terminal | |
 | **F4** | edit | new file | preview | | |
-| **F5** | copy | sync | sizes | pack | |
-| **F6** | move | extract | thumbnails | bookmark | |
+| **F5** | copy | sync | sizes | pack | copy path |
+| **F6** | move | extract | thumbnails | bookmark | copy name |
 | **F7** | new folder | | hidden files | find | restore |
 | **F8** | trash | delete | columns | invert marks | empty trash |
 | **F9** | menu | undo | syntax colours | mark by pattern | |
@@ -159,8 +159,10 @@ Each layer has one rule:
   left to the window manager.
 - **Ctrl+Shift** is what the others had no room for: back and forward
   along the tab's trail, also on Alt+Left, Alt+Right and a mouse's thumb
-  buttons; and in the F8 column, where trash and delete are, the trash
-  itself: F7 restores, F8 empties it.
+  buttons; under F5, copy, the paths of the marked items as text
+  (also Ctrl+Shift+C) and beside it their names; and in the F8 column,
+  where trash and delete are, the trash itself: F7 restores, F8 empties
+  it.
 
 F1 shows the same grid and every key inside the window, with whatever
 you have remapped. A config written by 0.9 or older follows the keys
@@ -181,6 +183,7 @@ The rest is not on the bar:
 | Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab | new tab, close tab, next tab, previous tab |
 | Ctrl+L, Ctrl+R | type a path or URI, reload the folder |
 | Ctrl+C, Ctrl+X, Ctrl+V | clipboard, shared with other file managers |
+| Ctrl+Shift+C | the paths of the marked items as text, one per line |
 | Ctrl+Z, Ctrl+Shift+Z | undo and redo, as on Shift+F9 and Shift+F10 |
 | Ctrl+Space | the command line: runs one command in the tab's folder in a terminal |
 | Ctrl+Home, Ctrl+PgUp, Ctrl+PgDown, Ctrl+End, Ctrl+P | page a previewed PDF, or seek a video or an audio file; play or pause (audio: play or stop) |

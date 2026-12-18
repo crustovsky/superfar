@@ -168,6 +168,7 @@ private Q_SLOTS:
     void revealFromALockedTab();
     void backAndForwardKeys();
     void restoreAndEmptyTheTrash();
+    void pathAndNameAsText();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -1751,6 +1752,32 @@ void WindowTest::viewerFindsAndGoes()
     QVERIFY(line().contains(QStringLiteral("frecency")));
     QTest::keyClick(text, Qt::Key_Escape);
     QTRY_VERIFY(view->hasFocus());
+}
+
+void WindowTest::pathAndNameAsText()
+{
+    // Ctrl+C copies files; a path or a name as text had to be typed (#226).
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("two.txt")));
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    QClipboard* clip = QApplication::clipboard();
+    window_->execute(Command::CopyPath);
+    QCOMPARE(clip->text(), a_ + "/one.txt");
+    QVERIFY(!clip->mimeData()->hasUrls());  // text, not the file
+    QVERIFY(shows(left(), QStringLiteral("Copied as text: ") + a_ + "/one.txt"));
+    QTest::keyClick(tab->view(), Qt::Key_F6, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(clip->text(), QStringLiteral("one.txt"));
+
+    // The marks, a line each, in list order.
+    tab->markGlob(QStringLiteral("*.txt"), true);
+    QCOMPARE(tab->markedCount(), 2);
+    QTest::keyClick(tab->view(), Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(clip->text(), a_ + "/one.txt\n" + a_ + "/two.txt");
+    QVERIFY(shows(left(), QStringLiteral("2 paths")));
+    window_->execute(Command::CopyName);
+    QCOMPARE(clip->text(), QStringLiteral("one.txt\ntwo.txt"));
+    QCOMPARE(tab->markedCount(), 2);  // nothing was done to them
 }
 
 void WindowTest::revealFromALockedTab()

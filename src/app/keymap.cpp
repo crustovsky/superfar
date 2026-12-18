@@ -17,7 +17,8 @@ namespace {
 //   Ctrl   what is shown, toggles only: F1 to F4 the parts of the
 //          window, F5 to F10 the settings of the tab.
 //   Ctrl+Shift  what the three above had no room for: going places
-//          first (F1 back, F2 forward), and under F8, where trash and
+//          first (F1 back, F2 forward); under F5, copy, the path and
+//          beside it the name as text; under F8, where trash and
 //          delete are, the trash itself (F7 restore, F8 empty).
 //   Alt    tools and panels that open something or go somewhere, then
 //          the marks as one block (F8 to F10). Alt+F4 stays empty:
@@ -116,6 +117,9 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::ALT | Qt::Key_Left), Command::Back},  // what browsers and file managers use
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F2), Command::Forward},
         {QKeySequence(Qt::ALT | Qt::Key_Right), Command::Forward},
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), Command::CopyPath},
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), Command::CopyPath},  // what other file managers use
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6), Command::CopyName},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F7), Command::Restore},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F8), Command::EmptyTrash},
     };
@@ -229,6 +233,8 @@ QString label(Command command)
     case Command::Forward: return QStringLiteral("Forward");
     case Command::Restore: return QStringLiteral("Restore");
     case Command::EmptyTrash: return QStringLiteral("Empty trash");
+    case Command::CopyPath: return QStringLiteral("Copy path");
+    case Command::CopyName: return QStringLiteral("Copy name");
     case Command::None: return {};
     }
     return {};
@@ -264,6 +270,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::Undo, "Undo"}, {Command::Redo, "Redo"}, {Command::ToggleHighlight, "ToggleHighlight"},
         {Command::OpenTerminal, "OpenTerminal"}, {Command::Back, "Back"}, {Command::Forward, "Forward"},
         {Command::Restore, "Restore"}, {Command::EmptyTrash, "EmptyTrash"},
+        {Command::CopyPath, "CopyPath"}, {Command::CopyName, "CopyName"},
     };
     return n;
 }
