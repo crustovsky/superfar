@@ -231,7 +231,7 @@ Tab* Pane::makeTab(const core::Location& dir)
         }
         Q_EMIT sessionChanged();
     });
-    connect(tab, &Tab::openInNewTab, this, [this](const core::Location& dir) { newTab(dir); });
+    connect(tab, &Tab::openInNewTab, this, [this](const core::Location& dir, const QByteArray& cursor) { newTab(dir, cursor); });
     connect(tab, &Tab::sortChanged, this, &Pane::sessionChanged);
     connect(tab->view(), &ListView::columnResized, this, [this](const QString& column, int width) {
         columns_.widths.insert(column, width);
@@ -260,9 +260,10 @@ Tab* Pane::makeTab(const core::Location& dir)
     return tab;
 }
 
-Tab* Pane::newTab(const core::Location& dir)
+Tab* Pane::newTab(const core::Location& dir, const QByteArray& cursor)
 {
     Tab* tab = makeTab(dir);
+    tab->setCursorOnLoad(cursor);
     tab->navigate(dir);
     Q_EMIT sessionChanged();
     return tab;

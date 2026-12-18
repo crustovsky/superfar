@@ -89,7 +89,9 @@ Tab::Tab(const Services& services, QWidget* parent)
 void Tab::navigate(const core::Location& dir)
 {
     if (locked_ && location_.isValid() && dir != location_) {
-        Q_EMIT openInNewTab(dir);
+        // Where the cursor was to go (the folder just left, on the way up)
+        // goes with the navigation, and does not wait here for a later load.
+        Q_EMIT openInNewTab(dir, std::exchange(cursorName_, QByteArray()));
         return;
     }
     stashMarks();
@@ -212,6 +214,8 @@ void Tab::setCurrent(bool current)
     if (current && dirty_) {
         dirty_ = false;
         reload();
+    } else if (current) {
+        model_->resumeWork();  // counts an order reads, cancelled when the tab was left
     }
 }
 
@@ -300,10 +304,15 @@ void Tab::setThumbnails(bool on)
         Q_EMIT message(tr("No thumbnailer on the session bus: install tumbler"));
         return;
     }
-    cursorName_ = currentName();
+    // As in applySort: before the first load there is no cursor to keep,
+    // and the name the session asked for must survive until it ends.
+    const bool loaded = model_->rowCount() > 0;
+    if (loaded)
+        cursorName_ = currentName();
     model_->setThumbnails(on);
     view_->setThumbnailRows(on);
-    placeCursor();
+    if (loaded)
+        placeCursor();
 }
 
 core::SortBy Tab::sortBy() const

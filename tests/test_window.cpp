@@ -158,6 +158,7 @@ private Q_SLOTS:
     void deleteInResultsKeepsTheCursor();
     void oneKeyTwoLines();
     void viewerLoadsOnInAOneLineFile();
+    void upFromALockedTab();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1468,6 +1469,26 @@ void WindowTest::viewerLoadsOnInAOneLineFile()
     QCOMPARE(shown.count(QChar(0xfffd)), 0);
     QCOMPARE(shown.at(kWindow - 1), QChar(0xe9));
     QTest::keyClick(text, Qt::Key_Escape);
+}
+
+void WindowTest::upFromALockedTab()
+{
+    // The new tab opened the parent with the cursor on the first row,
+    // not on the folder just left (rule 3, #168).
+    Tab* locked = left()->activeTab();
+    locked->navigate(loc(a_ + "/sub"));
+    QTRY_COMPARE(locked->location(), loc(a_ + "/sub"));
+    QTRY_VERIFY(locked->view()->hasFocus());
+    locked->setLocked(true);
+    QVERIFY(QDir().mkpath(a_ + "/0-before-sub"));  // else sub is the first row anyway
+    window_->execute(Command::GoUp);
+    QCOMPARE(left()->tabCount(), 2);
+    Tab* up = left()->activeTab();
+    QVERIFY(up != locked);
+    QTRY_COMPARE(up->location(), loc(a_));
+    QTRY_VERIFY(up->entryNames().contains(QStringLiteral("0-before-sub")));
+    QTRY_COMPARE(up->currentName(), QByteArray("sub"));
+    QCOMPARE(locked->location(), loc(a_ + "/sub"));
 }
 
 void WindowTest::syncPanel()

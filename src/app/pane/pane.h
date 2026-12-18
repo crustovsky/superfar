@@ -34,7 +34,7 @@ public:
     int activeIndex() const;
     int tabCount() const;
     QList<Tab*> tabs() const;
-    Tab* newTab(const core::Location& dir);
+    Tab* newTab(const core::Location& dir, const QByteArray& cursor = QByteArray());  // cursor: the name it lands on
     Tab* newSearchTab(const core::Location& root, const QString& pattern);
     // Session: what to save, and how to come back.
     QList<Config::TabState> tabStates() const;

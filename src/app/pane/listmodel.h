@@ -64,6 +64,9 @@ public:
     // saw a change): totals of its folders may come from the cache. Any
     // other listing was asked for, and walks them anew.
     void trustCachedSizes() { freshSizes_ = false; }
+    // The tab is shown again: what pauseWork cancelled and an order by
+    // count or size still needs is asked for anew.
+    void resumeWork() { requestSortValues(); }
     const QString& filter() const { return filter_; }
     // An entry that would show but for the filter.
     bool filteredOut(const QByteArray& name) const;

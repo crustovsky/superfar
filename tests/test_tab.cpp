@@ -77,6 +77,7 @@ private Q_SLOTS:
     void reloadDuringALoad();
     void filterSurvivesAReload();
     void totalsAreWalkedAnewWhenAsked();
+    void cursorNameIsKeptAndSpent();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -432,6 +433,42 @@ void TabTest::totalsAreWalkedAnewWhenAsked()
         QTest::qWait(30);
     }
     QCOMPARE(changed.count(), 0);
+}
+
+void TabTest::cursorNameIsKeptAndSpent()
+{
+    // A tab restored with thumbnails on came back with the cursor on the
+    // first row: switching them on before the load wiped the name the
+    // session had just set (#168).
+    {
+        Tab tab(services_);
+        load(tab, [&] {
+            tab.navigate(loc(root_));
+            tab.setCursorOnLoad("b.txt");
+            tab.setShowHidden(true);
+            tab.setThumbnails(true);
+            tab.setSort(core::SortBy::Size, false);
+        });
+        QCOMPARE(tab.currentName(), QByteArray("b.txt"));
+    }
+
+    // Backspace in a locked tab hands the way up to a new tab, and the
+    // folder just left with it; the name does not stay behind for
+    // whatever this tab loads next.
+    QVERIFY(QDir().mkpath(root_ + "/other/sub"));
+    QVERIFY(QDir().mkpath(root_ + "/other/aaa"));
+    Tab tab(services_);
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    tab.setLocked(true);
+    QSignalSpy elsewhere(&tab, &Tab::openInNewTab);
+    tab.goUp();
+    QCOMPARE(elsewhere.count(), 1);
+    QCOMPARE(elsewhere.first().at(0).value<core::Location>(), loc(root_));
+    QCOMPARE(elsewhere.first().at(1).toByteArray(), QByteArray("sub"));
+    QCOMPARE(tab.location(), loc(root_ + "/sub"));
+    tab.setLocked(false);
+    load(tab, [&] { tab.navigate(loc(root_ + "/other")); });
+    QCOMPARE(tab.currentName(), QByteArray("aaa"));  // the first row, not "sub"
 }
 
 void TabTest::marksUnderAFilter()

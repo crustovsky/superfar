@@ -120,7 +120,8 @@ Q_SIGNALS:
     void folderChanged();  // the monitor saw something; a reload follows
     void cursorChanged(const core::Location& item);  // invalid when none
     void navigated(const core::Location& dir);       // a user navigation, for history
-    void openInNewTab(const core::Location& dir);    // navigation while locked
+    // Navigation while locked; cursor is the name it was to land on, if any.
+    void openInNewTab(const core::Location& dir, const QByteArray& cursor);
     void sortChanged();                              // for the session
     void mountNeeded(const core::Location& dir);     // the load failed for want of a mount
     // Permission was denied where going on as administrator can help:
