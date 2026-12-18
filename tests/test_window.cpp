@@ -158,6 +158,7 @@ private Q_SLOTS:
     void aQuestionWaitsItsTurn();
     void promptFromTheMenuKeepsTheKeys();
     void treeNodeGoesWhileListed();
+    void treeRowsGoUnderTheCursor();
     void focusComesBackToTheList();
     void archivePasswords();
     void previewZoom();
@@ -1064,6 +1065,62 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::treeRowsGoUnderTheCursor()
+{
+    // The row under the tree's cursor is removed and Qt moves the cursor
+    // to its neighbour: that navigated the tab, or mounted a volume
+    // (#157). Only the user chooses.
+    const auto root = [](const QString& key, const core::Location& location) {
+        TreeModel::Root r;
+        r.key = key;
+        r.name = key;
+        r.location = location;
+        if (!location.isValid())
+            r.placeId = QStringLiteral("volume");
+        return r;
+    };
+    const TreeModel::Root all = root(QStringLiteral("all"), loc(QFileInfo(a_).path()));
+    const TreeModel::Root a = root(QStringLiteral("a"), loc(a_));
+    const TreeModel::Root b = root(QStringLiteral("b"), loc(b_));
+    const TreeModel::Root volume = root(QStringLiteral("v"), {});
+    Tree tree;
+    auto* model = qobject_cast<TreeModel*>(tree.model());
+    tree.resize(300, 400);
+    tree.show();
+    tree.setRoots({all, a, b, volume});
+    tree.reveal(loc(a_));
+    QTRY_COMPARE(tree.currentIndex().row(), 1);
+    QSignalSpy folders(&tree, &Tree::folderChosen);
+    QSignalSpy places(&tree, &Tree::placeChosen);
+    tree.setRoots({all, b, volume});  // the bookmark is removed: Qt is on b now
+    QTest::qWait(50);
+    QCOMPARE(folders.count(), 0);
+    // Back where the tab is, which is under the first root now.
+    QTRY_COMPARE(model->locationAt(tree.currentIndex()), loc(a_));
+    QVERIFY(tree.currentIndex().parent().isValid());
+    tree.reveal(loc(b_));
+    QTRY_COMPARE(tree.currentIndex().row(), 1);
+    QVERIFY(!tree.currentIndex().parent().isValid());
+    tree.setRoots({volume});  // the neighbour is an unmounted volume
+    QTest::qWait(50);
+    QCOMPARE(places.count(), 0);
+    QCOMPARE(folders.count(), 0);
+
+    // A folder chosen under the first root that is a root itself: the
+    // cursor stays where the choice was made.
+    tree.setRoots({all, a});
+    const QModelIndex top = model->index(0, 0);
+    model->load(top);
+    QTRY_VERIFY(model->childNamed(top, QFile::encodeName(QFileInfo(a_).fileName())).isValid());
+    const QModelIndex chosen = model->childNamed(top, QFile::encodeName(QFileInfo(a_).fileName()));
+    tree.expand(top);
+    tree.setCurrentIndex(chosen);  // as a click or an arrow does
+    QCOMPARE(folders.count(), 1);
+    tree.reveal(loc(a_));  // the tab went there, the window says so
+    QTest::qWait(50);
+    QCOMPARE(tree.currentIndex(), chosen);
 }
 
 void WindowTest::treeNodeGoesWhileListed()
