@@ -38,6 +38,7 @@
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenuBar>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -155,6 +156,7 @@ private Q_SLOTS:
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
+    void promptFromTheMenuKeepsTheKeys();
     void focusComesBackToTheList();
     void archivePasswords();
     void previewZoom();
@@ -1061,6 +1063,52 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::promptFromTheMenuKeepsTheKeys()
+{
+    // F9, New folder: the menu, as it hid, gave the keys to the list
+    // after the prompt had opened, and the name went to the filter (#150).
+    window_->execute(Command::Menu);
+    QMenu* menu = nullptr;
+    QAction* action = nullptr;
+    for (QMenu* m : window_->menuBar()->findChildren<QMenu*>())
+        for (QAction* a : m->actions())
+            if (a->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("New folder"))) {
+                menu = m;
+                action = a;
+            }
+    QVERIFY(menu && action);
+    if (!menu->isVisible()) {
+        for (QMenu* m : window_->menuBar()->findChildren<QMenu*>())
+            m->hide();
+        menu->popup(window_->mapToGlobal(QPoint(10, 10)));
+    }
+    QTRY_VERIFY(menu->isVisible());
+    menu->setActiveAction(action);
+    QTest::keyClick(menu, Qt::Key_Return);
+    QTRY_VERIFY(promptEdit());
+    QTRY_VERIFY(!window_->menuBar()->isVisible());
+    QTest::qWait(50);
+    QCOMPARE(window_->focusWidget(), promptEdit());
+    window_->activateWindow();  // offscreen leaves the closed menu as the active window
+    QTRY_VERIFY(promptEdit()->hasFocus());
+    QTest::keyClicks(QApplication::focusWidget(), QStringLiteral("via menu"));
+    QCOMPARE(promptEdit()->text(), QStringLiteral("via menu"));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QDir(a_ + "/via menu").exists());
+    // Esc out of the menu still lands in the list.
+    window_->execute(Command::Menu);
+    QMenu* open = nullptr;
+    for (QMenu* m : window_->menuBar()->findChildren<QMenu*>())
+        if (m->isVisible())
+            open = m;
+    QVERIFY(open);
+    QTest::keyClick(open, Qt::Key_Escape);
+    QTRY_VERIFY(!window_->menuBar()->isVisible());
+    QTRY_COMPARE(window_->focusWidget(), left()->activeTab()->view());
+    window_->activateWindow();
+    QTRY_VERIFY(left()->activeTab()->view()->hasFocus());
 }
 
 void WindowTest::aQuestionWaitsItsTurn()

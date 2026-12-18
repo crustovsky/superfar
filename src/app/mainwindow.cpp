@@ -218,8 +218,14 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
                 for (QMenu* open : menuBar()->findChildren<QMenu*>())
                     if (open->isVisible())
                         return;
+                // The keys go back to the list unless what was chosen
+                // took them: its prompt, panel or editor is open by now.
+                const QWidget* focus = focusWidget();
+                const bool taken = focus && focus != menuBar() && !menuBar()->isAncestorOf(focus)
+                    && focus->isVisible() && !active_->activeTab()->isAncestorOf(focus);
                 menuBar()->hide();
-                active_->activeTab()->setFocus();
+                if (!taken)
+                    active_->activeTab()->setFocus();
             });
         });
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
