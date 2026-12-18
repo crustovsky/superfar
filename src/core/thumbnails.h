@@ -35,9 +35,16 @@ public:
     static QString cachedPath(const QString& uri, Flavor flavor);
     static QString flavorName(Flavor flavor);
 
+    // The time of the file a cached PNG was made from, as its Thumb::MTime
+    // text says (read from the chunk headers, nothing is decoded); -1 when
+    // it does not say.
+    static qint64 madeFrom(const QString& path);
+
     // Cache first, then the daemon. ready() or failed() follows for a
-    // miss; a hit returns the path at once and emits nothing.
-    QString request(const QString& uri, const QString& mime, Flavor flavor);
+    // miss; a hit returns the path at once and emits nothing. modified is
+    // the file's time in seconds, where known: a cached picture of another
+    // time is of a file that has changed since, and counts as a miss.
+    QString request(const QString& uri, const QString& mime, Flavor flavor, qint64 modified = 0);
 
 Q_SIGNALS:
     void ready(const QString& uri, const QString& path);

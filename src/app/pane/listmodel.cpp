@@ -56,7 +56,8 @@ QIcon ListModel::thumbnail(const core::Entry& entry, const core::Metadata& meta)
     const QString uri = dir_.child(entry.name).uri();
     if (thumbPending_.contains(uri))
         return {};
-    const QString path = thumbs_->request(uri, meta.contentType, core::Thumbnailer::Flavor::Normal);
+    const QString path = thumbs_->request(uri, meta.contentType, core::Thumbnailer::Flavor::Normal,
+                                          entry.symlink ? 0 : meta.modified);  // a link's time is not its target's
     if (path.isEmpty()) {
         thumbPending_.insert(uri, entry.name);
         return {};

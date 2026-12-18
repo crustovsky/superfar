@@ -18,6 +18,7 @@
 #include "core/reader.h"
 #include "core/rename.h"
 #include "core/thumbnails.h"
+#include <QtEndian>
 #include "core/unixattrs.h"
 #include "core/video.h"
 #include "core/location.h"
@@ -95,6 +96,7 @@ private Q_SLOTS:
     void findStaysOnTheRootsDevice();
     void bookmarkToggle();
     void thumbnails();
+    void staleThumbnails();
     void renameRules();
     void compareTrees();
     void archiveListing();
@@ -1321,6 +1323,59 @@ void CoreTest::thumbnails()
     QVERIFY(QFile::exists(got));
     QCOMPARE(thumbs.request(fileUri, QStringLiteral("image/png"), core::Thumbnailer::Flavor::Normal), got);
     QFile::remove(got);
+}
+
+void CoreTest::staleThumbnails()
+{
+    // A cached picture was used whenever it existed: an image edited or
+    // replaced under its name kept the old one (#166).
+    using core::Thumbnailer;
+    auto chunk = [](const QByteArray& type, const QByteArray& data) {
+        QByteArray out(4, '\0');
+        qToBigEndian<quint32>(static_cast<quint32>(data.size()), out.data());
+        return out + type + data + QByteArray(4, 'c');  // the checksum is not read
+    };
+    const QByteArray signature("\x89PNG\r\n\x1a\n", 8);
+    auto png = [&](const QByteArray& texts) {
+        return signature + chunk("IHDR", QByteArray(13, '\0')) + texts + chunk("IDAT", QByteArray(40000, 'x')) + chunk("IEND", {});
+    };
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString file = tmp.path() + "/t.png";
+    auto made = [&](const QByteArray& content) {
+        touch(file, content);
+        return Thumbnailer::madeFrom(file);
+    };
+    const QByteArray uri = chunk("tEXt", QByteArray("Thumb::URI\0file:///x/Thumb::MTime", 34));
+    QCOMPARE(made(png(uri + chunk("tEXt", QByteArray("Thumb::MTime\0" "1700000000", 23)))), 1700000000);
+    QCOMPARE(made(png(chunk("pHYs", QByteArray(9, '\0')) + chunk("tEXt", QByteArray("Thumb::MTime\0" "5", 14)) + uri)), 5);
+    QCOMPARE(made(png(uri)), -1);
+    QCOMPARE(made(png(chunk("tEXt", QByteArray("Thumb::MTime\0" "soon", 17)))), -1);
+    // Not a PNG, cut short, a length that points nowhere, the text after
+    // the picture: it does not say, and nothing more is read.
+    QCOMPARE(made("Thumb::MTime"), -1);
+    QCOMPARE(made(png(uri).left(40)), -1);
+    QCOMPARE(made(signature + QByteArray("\xff\xff\xff\xff" "tEXt" "Thumb::MTime\0" "7", 22)), -1);
+    QCOMPARE(made(signature + chunk("IDAT", "x") + chunk("tEXt", QByteArray("Thumb::MTime\0" "7", 14))), -1);
+    QCOMPARE(Thumbnailer::madeFrom(tmp.path() + "/none.png"), -1);
+
+    // In the cache: a picture of the file as it is now is a hit, one of
+    // another time is asked for again, one that does not say is a hit.
+    const QString item = QStringLiteral("file:///nowhere/superfar-test-%1.jpg").arg(QCoreApplication::applicationPid());
+    const QString cached = Thumbnailer::cachedPath(item, Thumbnailer::Flavor::Normal);
+    QVERIFY(QDir().mkpath(QFileInfo(cached).absolutePath()));
+    struct Remove {
+        QString path;
+        ~Remove() { QFile::remove(path); }
+    } remove{cached};
+    Thumbnailer thumbs;
+    const QString type = QStringLiteral("image/jpeg");
+    touch(cached, png(chunk("tEXt", QByteArray("Thumb::MTime\0" "1700000000", 23))));
+    QCOMPARE(thumbs.request(item, type, Thumbnailer::Flavor::Normal, 1700000000), cached);
+    QCOMPARE(thumbs.request(item, type, Thumbnailer::Flavor::Normal), cached);  // the time is not known
+    QVERIFY(thumbs.request(item, type, Thumbnailer::Flavor::Normal, 1700000001).isEmpty());
+    touch(cached, png(uri));
+    QCOMPARE(thumbs.request(item, type, Thumbnailer::Flavor::Normal, 1700000001), cached);
 }
 
 void CoreTest::renameRules()

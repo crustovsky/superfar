@@ -3,6 +3,8 @@
 #include "core/gobject.h"
 
 #include <QCryptographicHash>
+#include <QFile>
+#include <QtEndian>
 #include <QPointer>
 #include <QTimer>
 
@@ -175,11 +177,50 @@ QString Thumbnailer::cachedPath(const QString& uri, Flavor flavor)
     return QString::fromUtf8(path.get());
 }
 
-QString Thumbnailer::request(const QString& uri, const QString& mime, Flavor flavor)
+qint64 Thumbnailer::madeFrom(const QString& path)
+{
+    // A PNG is a signature and then chunks: length, type, data, checksum.
+    // The texts come before the picture; a file that is laid out some
+    // other way simply does not say.
+    constexpr int kChunkLimit = 64;
+    constexpr quint32 kTextLimit = 4096;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.read(8) != QByteArray("\x89PNG\r\n\x1a\n", 8))
+        return -1;
+    for (int i = 0; i < kChunkLimit; ++i) {
+        const QByteArray head = file.read(8);
+        if (head.size() != 8)
+            break;
+        const quint32 length = qFromBigEndian<quint32>(head.constData());
+        const QByteArray type = head.mid(4);
+        if (type == "IDAT" || type == "IEND")
+            break;
+        if (type == "tEXt" && length <= kTextLimit) {
+            const QByteArray text = file.read(length);
+            static const QByteArray key("Thumb::MTime\0", 13);
+            if (text.startsWith(key)) {
+                bool ok = false;
+                const qint64 when = text.mid(key.size()).toLongLong(&ok);
+                return ok ? when : -1;
+            }
+            file.skip(4);
+        } else if (file.skip(qint64(length) + 4) != qint64(length) + 4) {
+            break;
+        }
+    }
+    return -1;
+}
+
+QString Thumbnailer::request(const QString& uri, const QString& mime, Flavor flavor, qint64 modified)
 {
     const QString path = cachedPath(uri, flavor);
-    if (g_file_test(path.toUtf8().constData(), G_FILE_TEST_IS_REGULAR))
-        return path;
+    if (g_file_test(path.toUtf8().constData(), G_FILE_TEST_IS_REGULAR)) {
+        // The daemon makes a new one over a stale one when asked; it is not
+        // asked while the old picture is handed out as it is.
+        const qint64 made = modified > 0 ? madeFrom(path) : -1;
+        if (made < 0 || made == modified)
+            return path;
+    }
     queue_.append({uri, mime, flavor});
     if (!timer_->isActive())
         timer_->start();
