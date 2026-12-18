@@ -28,6 +28,8 @@
 #include <QTest>
 
 #include <fcntl.h>
+#include <sys/resource.h>
+#include <csignal>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -126,6 +128,7 @@ private Q_SLOTS:
     void extractEncrypted_data();
     void wrongPasswordTheZipTakes();
     void extractLiteralNames();
+    void stoppedCopyLeavesNothing();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
     void undoOfAnAbortedJob();
@@ -1521,6 +1524,80 @@ void JobsTest::wrongPasswordTheZipTakes()
     QCOMPARE(damaged.log().size(), 1u);
     QVERIFY2(damaged.log().front().path.endsWith(QStringLiteral("/t.zip/x.txt")), qPrintable(damaged.log().front().path));
     QVERIFY(!QFile::exists(tmp.path() + "/again/x.txt"));  // no rubbish placed
+}
+
+void JobsTest::stoppedCopyLeavesNothing()
+{
+    // A copy that stops in the middle of a file left the part it had
+    // written under the file's name (#144). A limit on file size makes
+    // the write fail partway, every time; Skip, Abort and Retry all find
+    // the place clean, and a file that was there before is not touched.
+    QTemporaryDir tmp;
+    write(tmp.path() + "/big.bin", QByteArray(4 << 20, 'x'));
+    write(tmp.path() + "/small.txt", "s");
+    const QString out = tmp.path() + "/out";
+    QVERIFY(QDir().mkpath(out));
+    struct rlimit before {};
+    QCOMPARE(::getrlimit(RLIMIT_FSIZE, &before), 0);
+    const auto limit = [&](bool on) {
+        struct rlimit now = before;
+        if (on)
+            now.rlim_cur = 1 << 20;
+        ::setrlimit(RLIMIT_FSIZE, &now);
+    };
+    const auto oldHandler = ::signal(SIGXFSZ, SIG_IGN);
+    const auto restore = qScopeGuard([&] {
+        limit(false);
+        ::signal(SIGXFSZ, oldHandler);
+    });
+
+    enum class Answer { Skip, Abort, Retry };
+    for (const Answer answer : {Answer::Skip, Answer::Abort, Answer::Retry}) {
+        for (const bool move : {false, true}) {
+            limit(true);
+            core::TransferJob job({loc(tmp.path() + "/big.bin"), loc(tmp.path() + "/small.txt")}, loc(out), move);
+            int asked = 0;
+            qint64 partial = -1;
+            QSignalSpy conflicts(&job, &core::Job::conflict);
+            connect(&job, &core::Job::failure, &job, [&](const core::Failure&) {
+                if (++asked == 1)
+                    partial = QFileInfo(out + "/big.bin").size();
+                if (answer == Answer::Retry && asked == 1) {
+                    limit(false);  // whatever was in the way is gone
+                    job.answerError(core::ErrorAction::Retry, false);
+                } else {
+                    job.answerError(answer == Answer::Abort ? core::ErrorAction::Abort : core::ErrorAction::Skip, false);
+                }
+            });
+            runJob(job);
+            limit(false);
+            if (asked == 0 && !move)
+                QSKIP("this filesystem copies without writing (a reflink): nothing to stop");
+            QVERIFY(asked <= 1);
+            QVERIFY(conflicts.isEmpty());  // not against its own leftover
+            if (asked == 0) {
+                // A move within one filesystem is a rename: nothing is written.
+                QCOMPARE(QFileInfo(out + "/big.bin").size(), qint64(4) << 20);
+            } else if (answer == Answer::Retry) {
+                QCOMPARE(QFileInfo(out + "/big.bin").size(), qint64(4) << 20);
+                QVERIFY(job.log().empty());
+            } else {
+                QVERIFY2(!QFile::exists(out + "/big.bin"), qPrintable(QString::number(partial)));
+            }
+            // Back to the start for the next round.
+            for (const char* name : {"/big.bin", "/small.txt"}) {
+                if (!QFile::exists(tmp.path() + name))
+                    QVERIFY(QFile::rename(out + name, tmp.path() + name));
+                QFile::remove(out + name);
+            }
+        }
+    }
+    // Refused because something is there: that something stays.
+    write(out + "/small.txt", "mine");
+    core::TransferJob refused({loc(tmp.path() + "/small.txt")}, loc(out), false);
+    refused.setConflictPolicy(core::ConflictAction::Skip);
+    runJob(refused);
+    QCOMPARE(read(out + "/small.txt"), QByteArray("mine"));
 }
 
 void JobsTest::extractLiteralNames()

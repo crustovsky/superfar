@@ -194,6 +194,13 @@ struct TransferEngine {
                     job.record(UndoItem::created(dst));
                 return finishItem(size, true);
             }
+            // What GIO wrote before it stopped stays under the final name,
+            // looking like the file. Without the overwrite flag nothing
+            // was there when the copy began (or it went to the trash), so
+            // what is there now is this attempt's, unless the copy failed
+            // exactly because something was.
+            if (!(flags & G_FILE_COPY_OVERWRITE) && !g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_EXISTS))
+                g_file_delete(dst.gfile(), nullptr, nullptr);
             if (isCancelled(err.get())) {
                 if (job.isAborted())
                     return false;
