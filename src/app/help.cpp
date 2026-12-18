@@ -19,7 +19,7 @@ QString describe(keymap::Command c)
     switch (c) {
     case Command::Help: return QStringLiteral("this help");
     case Command::Rename: return QStringLiteral("rename inline; Up and Down move to the next row, Tab to the row's permissions and owner when shown, Enter applies");
-    case Command::View: return QStringLiteral("view a file (windowed, hex for binaries); on a folder compute its size");
+    case Command::View: return QStringLiteral("view a file (windowed, hex for binaries; / finds, n and N the next and the one before, : goes to a line, w wraps); on a folder compute its size");
     case Command::Edit: return QStringLiteral("edit in $VISUAL or $EDITOR in a terminal");
     case Command::Copy: return QStringLiteral("copy the marked items (or the cursor) to the other pane; inside an archive: extract them. While another job runs, the prompt asks: Queue (Enter) puts the new one behind it, Run now (Shift+Enter) beside it");
     case Command::Move: return QStringLiteral("move the marked items (or the cursor) to the other pane");
@@ -164,6 +164,7 @@ QString text()
     lines << QCoreApplication::translate("help", "Shift is another form of the plain key (F9 and F10: undo and redo).");
     lines << QCoreApplication::translate("help", "Ctrl is what is shown: F1 to F4 the parts of the window, F5 to F10");
     lines << QCoreApplication::translate("help", "the settings of the tab. Alt is tools and panels, then the marks.");
+    lines << QCoreApplication::translate("help", "Ctrl+Shift holds what those had no room for.");
     lines << QString();
     lines << QCoreApplication::translate("help", "Every key:");
     lines << QString();
@@ -181,6 +182,7 @@ QString text()
         lines << key.leftJustified(width + 2) + what;
     lines << QString();
     lines << QCoreApplication::translate("help", "Type to filter the list; Backspace edits the filter, Esc clears it.");
+    lines << QCoreApplication::translate("help", "In the viewer and in this help: / or Ctrl+F finds, n the next, N the one before, : a line, w wraps long lines.");
     lines << QCoreApplication::translate("help", "Click a column header to sort by it; click again to reverse. Folders stay first.");
     lines << QCoreApplication::translate("help", "Drag a header to move its column, its edge to resize it; a right click lists the columns (Ctrl+F8 from the keys).");
     lines << QCoreApplication::translate("help", "Drag files between panes, onto folders and to other apps; drops accept files from them.");

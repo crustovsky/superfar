@@ -186,6 +186,7 @@ private Q_SLOTS:
     void videoHasSound();
     void syntaxColoursFromBat();
     void viewerFonts();
+    void viewerFindsAndGoes();
     void terminalInTheTabsFolder();
     void growingFileUpdatesItsRow();
     void longPathsDoNotWidenTheWindow();
@@ -1648,6 +1649,108 @@ void WindowTest::restoreAndEmptyTheTrash()
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
     QTRY_VERIFY(!window_->findChild<PromptBar*>());
     QVERIFY(QFile::exists(files + "/zz-restore.txt"));
+}
+
+void WindowTest::viewerFindsAndGoes()
+{
+    // The viewer could only scroll (#222). A file of three windows: the
+    // viewer has read the first when the search begins.
+    QByteArray big;
+    int lines = 0;
+    while (big.size() < 2'500'000) {
+        ++lines;
+        big += "line " + QByteArray::number(lines) + " of the file, with words to fill it up to a length\n";
+        if (lines == 5)
+            big += "A Needle with a capital\n", ++lines;
+        if (lines == 9)
+            big += "a needle without\n", ++lines;
+    }
+    big += "the last needle, far down\n";
+    ++lines;
+    write(a_ + "/big.log", big);
+    Tab* tab = left()->activeTab();
+    ListView* view = tab->view();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("big.log")));
+    view->setCurrentIndex(view->model()->index(tab->entryNames().indexOf(QStringLiteral("big.log")), 0));
+    QTest::keyClick(view, Qt::Key_F3);
+    QTRY_VERIFY(left()->findChild<Viewer*>());
+    auto* viewer = left()->findChild<Viewer*>();
+    auto* text = viewer->findChild<QPlainTextEdit*>();
+    auto* ask = viewer->findChild<QLineEdit*>();
+    QTRY_VERIFY(text->document()->blockCount() > 100);
+    QVERIFY(text->document()->characterCount() < big.size());  // one window of it
+    QVERIFY(shows(viewer, QStringLiteral("/ find")));
+    auto line = [&] { return text->textCursor().block().text(); };
+
+    // Small letters find either case; n goes on, into what is not read
+    // yet, and N comes back.
+    QTest::keyClick(text, Qt::Key_Slash);
+    QTRY_VERIFY(ask->hasFocus());
+    QTest::keyClicks(ask, QStringLiteral("needle"));
+    QTest::keyClick(ask, Qt::Key_Return);
+    QTRY_VERIFY(text->hasFocus());
+    QVERIFY(!ask->isVisible());
+    QCOMPARE(line(), QStringLiteral("A Needle with a capital"));
+    QCOMPARE(text->textCursor().selectedText(), QStringLiteral("Needle"));
+    QTest::keyClick(text, Qt::Key_N);
+    QCOMPARE(line(), QStringLiteral("a needle without"));
+    QTest::keyClick(text, Qt::Key_N);
+    QVERIFY(viewer->isSeeking() || line() == QStringLiteral("the last needle, far down"));
+    QTRY_COMPARE(line(), QStringLiteral("the last needle, far down"));
+    QVERIFY(!viewer->isSeeking());
+    QCOMPARE(text->document()->blockCount(), lines + 1);  // read to the end to get there
+    // Past the end: the first again, and the status line says so.
+    QTest::keyClick(text, Qt::Key_N);
+    QCOMPARE(line(), QStringLiteral("A Needle with a capital"));
+    QVERIFY(shows(viewer, QStringLiteral("Past the end")));
+    QTest::keyClick(text, Qt::Key_N, Qt::ShiftModifier);
+    QCOMPARE(line(), QStringLiteral("the last needle, far down"));
+    // A capital makes case count.
+    viewer->find(QStringLiteral("Needle"));
+    QCOMPARE(line(), QStringLiteral("A Needle with a capital"));
+    viewer->findNext(true);
+    QCOMPARE(line(), QStringLiteral("A Needle with a capital"));
+    viewer->find(QStringLiteral("no such thing"));
+    QVERIFY(shows(viewer, QStringLiteral("Not found: no such thing")));
+    QCOMPARE(line(), QStringLiteral("A Needle with a capital"));
+
+    // A line by its number; one past the end is the last.
+    QTest::keyClick(text, Qt::Key_Colon, Qt::ShiftModifier);
+    QTRY_VERIFY(ask->hasFocus());
+    QTest::keyClicks(ask, QStringLiteral("3"));
+    QTest::keyClick(ask, Qt::Key_Return);
+    QCOMPARE(line(), QStringLiteral("line 3 of the file, with words to fill it up to a length"));
+    viewer->goToLine(lines + 500);
+    QCOMPARE(line(), QStringLiteral(""));  // after the last line break
+    QVERIFY(shows(viewer, QStringLiteral("at the last")));
+
+    // w wraps and unwraps; Esc in the question keeps the viewer open.
+    QCOMPARE(text->lineWrapMode(), QPlainTextEdit::NoWrap);
+    QTest::keyClick(text, Qt::Key_W);
+    QCOMPARE(text->lineWrapMode(), QPlainTextEdit::WidgetWidth);
+    QTest::keyClick(text, Qt::Key_W);
+    QCOMPARE(text->lineWrapMode(), QPlainTextEdit::NoWrap);
+    QTest::keyClick(text, Qt::Key_F, Qt::ControlModifier);
+    QTRY_VERIFY(ask->hasFocus());
+    QTest::keyClick(ask, Qt::Key_Escape);
+    QTRY_VERIFY(text->hasFocus());
+    QVERIFY(viewer->isVisible());
+    QTest::keyClick(text, Qt::Key_Escape);
+    QTRY_VERIFY(view->hasFocus());
+
+    // Opened afresh, a line far down is read up to; and the help is searched too.
+    QTest::keyClick(view, Qt::Key_F3);
+    QTRY_VERIFY(text->document()->blockCount() > 100);
+    viewer->goToLine(lines - 1);
+    QTRY_COMPARE(line(), QStringLiteral("line %1 of the file, with words to fill it up to a length").arg(lines - 1));
+    QTest::keyClick(text, Qt::Key_Escape);
+    QTRY_VERIFY(view->hasFocus());
+    QTest::keyClick(view, Qt::Key_F1);
+    QTRY_VERIFY(text->toPlainText().contains(QStringLiteral("this help")));
+    viewer->find(QStringLiteral("frecency"));
+    QVERIFY(line().contains(QStringLiteral("frecency")));
+    QTest::keyClick(text, Qt::Key_Escape);
+    QTRY_VERIFY(view->hasFocus());
 }
 
 void WindowTest::revealFromALockedTab()
