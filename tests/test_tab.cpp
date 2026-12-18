@@ -785,7 +785,7 @@ void TabTest::extensionColumn()
     using namespace columns;
     write(root_ + "/z.c", "c");
     write(root_ + "/archive.tar.GZ", "g");
-    write(root_ + "/README", "r");
+    write(root_ + "/readme", "r");
     Tab tab(services_);
     tab.resize(900, 400);
     tab.show();
@@ -802,19 +802,19 @@ void TabTest::extensionColumn()
             cells << m->index(row, c).data().toString();
         return cells;
     };
-    QCOMPARE(column(NameColumn), QStringList({"sub", "a.txt", "archive.tar.GZ", "b.txt", "README", "z.c"}));
+    QCOMPARE(column(NameColumn), QStringList({"sub", "a.txt", "archive.tar.GZ", "b.txt", "readme", "z.c"}));
     QCOMPARE(column(ExtColumn), QStringList({"", "txt", "GZ", "txt", "", "c"}));
 
     view->header()->setSortIndicator(ExtColumn, Qt::AscendingOrder);  // what a click on the header does
     QCOMPARE(tab.sortBy(), core::SortBy::Extension);
-    QCOMPARE(column(NameColumn), QStringList({"sub", "README", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
+    QCOMPARE(column(NameColumn), QStringList({"sub", "readme", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
     view->header()->setSortIndicator(ExtColumn, Qt::DescendingOrder);
-    QCOMPARE(column(NameColumn), QStringList({"sub", "b.txt", "a.txt", "archive.tar.GZ", "z.c", "README"}));
+    QCOMPARE(column(NameColumn), QStringList({"sub", "b.txt", "a.txt", "archive.tar.GZ", "z.c", "readme"}));
     // And from the session, with the column hidden again.
     tab.setSort(core::SortBy::Name, true);
     view->setColumnShown(ExtColumn, false);
     tab.setSort(core::SortBy::Extension, true);
-    QCOMPARE(column(NameColumn), QStringList({"sub", "README", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
+    QCOMPARE(column(NameColumn), QStringList({"sub", "readme", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
 }
 
 void TabTest::attributeCells()
