@@ -39,6 +39,10 @@ carries two files, both built on Arch and needing its library generation
 - a binary tarball whose `install.sh` copies it under `~/.local` or a
   prefix you name
 
+`SHA256SUMS` on the release lists both: with it beside what you
+downloaded, `sha256sum -c --ignore-missing SHA256SUMS` says whether the
+file arrived whole.
+
 Anywhere else, [build it from source](#building-from-source). To make it
 the default for folders:
 

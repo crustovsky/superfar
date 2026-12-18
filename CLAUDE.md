@@ -307,7 +307,7 @@ A release is three steps, because main only takes pull requests:
    in CMakeLists.txt (the one source) and the PKGBUILD.
 2. `--tag X.Y.Z`, after the merge, tags main. release.yml refuses a tag that
    disagrees with CMakeLists.txt, builds the pacman package and the binary
-   tarball on Arch and attaches both to a GitHub release.
+   tarball on Arch and attaches both, with SHA256SUMS, to a GitHub release.
 3. `--checksum X.Y.Z` opens the pull request with the tag tarball's checksum
    in the PKGBUILD, which is then copied to the AUR.
 

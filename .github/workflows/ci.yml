@@ -56,10 +56,11 @@ jobs:
         run: |
           useradd -m builder
           chown -R builder .
-          su builder -c "git config --global safe.directory '*' && tools/mkpkg.sh && tools/mktarball.sh"
+          su builder -c "git config --global safe.directory '*' && tools/mkpkg.sh && tools/mktarball.sh && tools/checksums.sh"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: superfar-packages
           path: |
             packaging/aur/superfar-*.pkg.tar.zst
             dist/superfar-*.tar.gz
+            dist/SHA256SUMS
