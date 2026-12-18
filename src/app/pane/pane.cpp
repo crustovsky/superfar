@@ -357,9 +357,9 @@ void Pane::openPack(const core::Location& other)
                     Tab* t = activeTab();
                     if (!t)
                         return;
-                    std::vector<QByteArray> names;
-                    for (const core::Location& l : t->selectedLocations())
-                        names.push_back(l.basename());
+                    // As the rows name them: Find results go in by their
+                    // paths below the root, which is where bsdtar starts.
+                    const std::vector<QByteArray> names = t->selectedNames();
                     closeOwnOverlay();
                     Q_EMIT packRequested(t->location(), names, destination.child(name), options, queued);
                 });
@@ -492,9 +492,9 @@ bool Pane::execute(keymap::Command command)
                         const auto renamed = static_cast<qint64>(steps.size()) - temporary;
                         Q_EMIT undoable(tr("rename of %1").arg(counted(renamed, tr("item"), tr("items"))), items);
                     });
-            connect(rename_, &MultiRenamePanel::renamed, this, [this](const QByteArray& first) {
+            connect(rename_, &MultiRenamePanel::renamed, this, [this](const core::Location& first) {
                 if (Tab* t = activeTab())
-                    t->reloadWithCursor(first);
+                    t->reloadWithCursor(t->nameOf(first));
             });
         }
         rename_->show(items, tab->entryNames());

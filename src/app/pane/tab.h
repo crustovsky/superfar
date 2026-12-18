@@ -66,12 +66,21 @@ public:
 
     // The marked entries, or the cursor entry when nothing is marked.
     std::vector<core::Location> selectedLocations() const;
+    // The same as row names: a name in the tab's folder, or in a Find tab
+    // a path below the root. nameOf is the row name of an item, empty when
+    // the tab does not list it.
+    std::vector<QByteArray> selectedNames() const;
+    QByteArray nameOf(const core::Location& item) const;
     QString selectionText() const;  // "3 items" or the one name
     int markedCount() const;
     void clearMarks();
-    // A job in dir ended: its marks are spent, whether the tab still
-    // shows dir or keeps them for its return.
-    void clearMarks(const core::Location& dir);
+    // A job on the marks of one view ended: they are spent, whether the
+    // tab still shows that view or keeps them for its return. A view is
+    // a folder, a folder of an archive or the results of one search;
+    // viewKey names the one shown, folderKey a plain folder.
+    void clearMarks(const QByteArray& viewKey);
+    QByteArray viewKey() const;
+    static QByteArray folderKey(const core::Location& dir);
     bool monitoring() const;
     // The cursor entry; invalid when the list is empty.
     core::Location cursorLocation() const;
@@ -151,7 +160,6 @@ private:
     void fallBack(const QString& why);
     // Marks are kept per folder across a round trip: stashed on the way
     // out, taken back when a load for the folder ends.
-    QByteArray markKey() const;
     void stashMarks();
     void restoreMarks();
     void keepWhatWasDone();

@@ -317,7 +317,7 @@ void ListModel::renameInPlace(const QByteArray& name, const QByteArray& newName,
             continue;
         const int row = rowOf(name);
         e.name = newName;
-        e.display = display;
+        e.display = e.display.left(e.display.lastIndexOf(QLatin1Char('/')) + 1) + display;  // a Find row keeps its path
         core::computeSortKey(e);
         metaCache_.remove(name);
         metaPending_.remove(name);
@@ -396,7 +396,8 @@ QVariant ListModel::data(const QModelIndex& index, int role) const
     case Qt::EditRole:
         if (index.column() == PermissionsColumn || index.column() == OwnerColumn)
             return attributeText(e, index.column(), true);
-        return index.column() == NameColumn ? QVariant(e.display) : QVariant();
+        // The name alone: a Find row shows its path below the root.
+        return index.column() == NameColumn ? QVariant(e.display.mid(e.display.lastIndexOf(QLatin1Char('/')) + 1)) : QVariant();
     case Qt::DecorationRole:
         if (index.column() == NameColumn)
             return icon(e);

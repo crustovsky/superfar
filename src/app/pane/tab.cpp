@@ -148,7 +148,10 @@ void Tab::reloadWithCursor(const QByteArray& name)
 {
     pendingMarks_ = model_->markedNames();
     cursorName_ = name;
-    load(location_);
+    if (!search_.isEmpty())
+        search(location_, search_);  // the results again, not the root's own entries
+    else
+        load(location_);
 }
 
 bool Tab::monitoring() const
@@ -191,30 +194,35 @@ void Tab::setFilter(const QString& text)
 
 void Tab::rename(const QByteArray& name, const QString& newName)
 {
-    const core::Location dir = location_;
+    // A row of a Find tab is a path below the root: the item is renamed in
+    // its own folder, and stays the row it was.
+    const core::Location shown = location_;
+    const core::Location item = shown.descendant(name);
+    const core::Location dir = item.parent();
+    const QByteArray below = name.left(name.lastIndexOf('/') + 1);
     QPointer<Tab> guard(this);
-    core::renameEntry(dir.child(name), newName,
-                      [guard, dir, name, newName](const QString& error, const QByteArray& actual, const QString& display) {
+    core::renameEntry(item, newName,
+                      [guard, shown, item, dir, below, name, newName](const QString& error, const QByteArray& actual, const QString& display) {
         if (!guard)
             return;
         if (!error.isEmpty()) {
             if (core::admin::offerFor(dir))
-                Q_EMIT guard->adminRenameNeeded(dir.child(name), newName, error);
+                Q_EMIT guard->adminRenameNeeded(item, newName, error);
             else
                 Q_EMIT guard->message(error);
             return;
         }
-        Q_EMIT guard->undoable(tr("rename of %1").arg(dir.child(name).displayName()),
-                               core::UndoItem::moved(dir.child(name), dir.child(actual), dir.isNative()));
-        if (guard->location_ != dir)
+        Q_EMIT guard->undoable(tr("rename of %1").arg(item.displayName()),
+                               core::UndoItem::moved(item, dir.child(actual), dir.isNative()));
+        if (guard->location_ != shown)
             return;
         // While a neighbouring row is being edited a reload would close
         // its editor; the entry changes in place and the reload waits.
         if (guard->view_->isEditing()) {
-            guard->model_->renameInPlace(name, actual, display);
+            guard->model_->renameInPlace(name, below + actual, display);
             guard->dirty_ = true;
         } else {
-            guard->reloadWithCursor(actual);
+            guard->reloadWithCursor(below + actual);
         }
     });
 }
@@ -509,8 +517,8 @@ void Tab::aboutToRemove(const std::vector<core::Location>& items)
         return;
     QSet<QByteArray> going;
     for (const core::Location& item : items)
-        if (item.parent() == location_)
-            going.insert(item.basename());
+        if (const QByteArray name = nameOf(item); !name.isEmpty())
+            going.insert(name);
     if (!going.contains(model_->entryAt(cursor).name))
         return;
     const int rows = model_->rowCount();

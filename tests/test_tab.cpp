@@ -73,6 +73,7 @@ private Q_SLOTS:
     void vanishedNamesAreNotRestored();
     void finishedJobClearsWhileAway();
     void marksAcrossAnArchive();
+    void findResultsAreRealPaths();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -225,13 +226,67 @@ void TabTest::finishedJobClearsWhileAway()
     load(tab, [&] { tab.navigate(loc(root_)); });
     markFirstRows(tab, 2);
     load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
-    tab.clearMarks(loc(root_));  // the copy of those two items ended
+    tab.clearMarks(Tab::folderKey(loc(root_)));  // the copy of those two items ended
     load(tab, [&] { tab.goUp(); });
     QCOMPARE(tab.markedCount(), 0);
     // While the tab shows the folder, the same call clears the live marks.
     markFirstRows(tab, 1);
-    tab.clearMarks(loc(root_));
+    tab.clearMarks(Tab::folderKey(loc(root_)));
     QCOMPARE(tab.markedCount(), 0);
+}
+
+void TabTest::findResultsAreRealPaths()
+{
+    // A Find row is a path below the root; what acts on it must not take
+    // it for a name in the root (#153).
+    write(root_ + "/inner.txt", "the root's own");
+    Tab tab(services_);
+    load(tab, [&] { tab.search(loc(root_), QStringLiteral("inn")); });
+    QCOMPARE(tab.entryNames(), QStringList({"inner.txt", "sub/inner.txt"}));
+    ListModel* model = qobject_cast<ListModel*>(tab.view()->model());
+    const int row = model->rowOf("sub/inner.txt");
+    QVERIFY(row >= 0);
+    tab.view()->setCurrentIndex(model->index(row, 0));
+    const core::Location item = loc(root_ + "/sub/inner.txt");
+    QCOMPARE(tab.selectedLocations(), std::vector<core::Location>{item});
+    QCOMPARE(tab.selectedNames(), std::vector<QByteArray>{"sub/inner.txt"});
+    QCOMPARE(tab.nameOf(item), QByteArray("sub/inner.txt"));
+    QCOMPARE(tab.nameOf(loc(tmp_.path())), QByteArray());
+
+    // F2 edits the name, not the path, and says why a path is refused.
+    const QModelIndex cell = model->index(row, ListModel::NameColumn);
+    QCOMPARE(model->data(cell, Qt::EditRole).toString(), QStringLiteral("inner.txt"));
+    QSignalSpy refused(&tab, &Tab::message);
+    QVERIFY(!model->setData(cell, QStringLiteral("sub/x.txt"), Qt::EditRole));
+    QCOMPARE(refused.count(), 1);
+    QVERIFY(!model->setData(cell, QStringLiteral("inner.txt"), Qt::EditRole));  // unchanged: nothing to do
+
+    // The rename happens in the item's own folder, the undo item names
+    // the two real paths, and the tab still shows the results.
+    QSignalSpy undo(&tab, &Tab::undoable);
+    load(tab, [&] { QVERIFY(model->setData(cell, QStringLiteral("winner.txt"), Qt::EditRole)); });
+    QVERIFY(QFile::exists(root_ + "/sub/winner.txt"));
+    QVERIFY(!QFile::exists(root_ + "/winner.txt"));
+    QCOMPARE(QFile(root_ + "/inner.txt").size(), 14);
+    QCOMPARE(undo.count(), 1);
+    const auto moved = undo.first().at(1).value<core::UndoItem>();
+    QCOMPARE(moved.other, item);
+    QCOMPARE(moved.at, loc(root_ + "/sub/winner.txt"));
+    QCOMPARE(tab.searchPattern(), QStringLiteral("inn"));
+    QCOMPARE(tab.entryNames(), QStringList({"inner.txt", "sub/winner.txt"}));
+    QCOMPARE(tab.currentName(), QByteArray("sub/winner.txt"));
+
+    // A job on the marks of the results spends them, here and from afar.
+    tab.execute(keymap::Command::MarkAll);
+    QCOMPARE(tab.markedCount(), 2);
+    const QByteArray results = tab.viewKey();
+    tab.clearMarks(results);
+    QCOMPARE(tab.markedCount(), 0);
+    tab.execute(keymap::Command::MarkAll);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    markFirstRows(tab, 1);
+    tab.clearMarks(results);  // not this folder's
+    QCOMPARE(tab.markedCount(), 1);
 }
 
 void TabTest::marksUnderAFilter()
@@ -310,6 +365,10 @@ void TabTest::marksAcrossAnArchive()
     QCOMPARE(tab.markedCount(), 0);
     load(tab, [&] { tab.goUp(); });
     QCOMPARE(markedNames(tab), QStringList({"sub"}));
+
+    // A job on marks made in there spends them (#153).
+    tab.clearMarks(tab.viewKey());
+    QCOMPARE(tab.markedCount(), 0);
 
     // Out of the archive: the folder's own marks.
     load(tab, [&] { tab.goUp(); });

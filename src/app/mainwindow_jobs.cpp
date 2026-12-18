@@ -194,9 +194,12 @@ void MainWindow::confirmRemove(bool permanent)
 void MainWindow::runJob(core::Job* job, const QPointer<Tab>& source, const core::Location& sourceDir,
                         const core::Location& destination, bool queued)
 {
-    connect(job, &core::Job::finished, this, [this, source, sourceDir, destination] {
+    // The marks the job acts on are those of the view the tab shows now (a
+    // folder, a folder of an archive, Find results), unless it has moved on.
+    const QByteArray marksOf = source && source->location() == sourceDir ? source->viewKey() : Tab::folderKey(sourceDir);
+    connect(job, &core::Job::finished, this, [this, source, marksOf, sourceDir, destination] {
         if (source)
-            source->clearMarks(sourceDir);  // live, or kept for the tab's return
+            source->clearMarks(marksOf);  // live, or kept for the tab's return
         refreshAt(sourceDir);
         refreshAt(destination);
         tree_->refresh(sourceDir);

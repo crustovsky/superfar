@@ -31,7 +31,7 @@ public:
 Q_SIGNALS:
     void closed();
     void message(const QString& text);
-    void renamed(const QByteArray& firstNewName);  // a batch was applied
+    void renamed(const core::Location& first);  // a batch was applied
     // Every rename a batch made, in order, temporary names included:
     // what undo walks back.
     void batchDone(const std::vector<std::pair<core::Location, core::Location>>& steps);

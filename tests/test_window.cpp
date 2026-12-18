@@ -19,6 +19,7 @@
 #include "openwith.h"
 #include "pane/columns.h"
 #include "pane/listview.h"
+#include "pane/listmodel.h"
 #include "pane/pane.h"
 #include "pane/tabbar.h"
 #include "preview.h"
@@ -153,6 +154,7 @@ private Q_SLOTS:
     void extractAsksLikeACopy();
     void extractWholeArchives();
     void abortAtAQuestion();
+    void findResultsPack();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1346,6 +1348,35 @@ void WindowTest::packPanelEnterPacksOnce()
     QTest::keyClick(combo, Qt::Key_Return);
     QCOMPARE(accepted.count(), 1);
     QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+}
+
+void WindowTest::findResultsPack()
+{
+    // What a Find tab lists is acted on where it is: packed by its path
+    // below the root, not as a name in the root (#153).
+    write(a_ + "/sub/deep.txt", "deep");
+    write(a_ + "/deep.txt", "the root's own, and longer");
+    Tab* found = left()->newSearchTab(loc(a_), QStringLiteral("deep"));
+    QTRY_COMPARE(found->entryNames().size(), 2);
+    auto* model = qobject_cast<ListModel*>(found->view()->model());
+    found->view()->setCurrentIndex(model->index(model->rowOf("sub/deep.txt"), 0));
+    found->execute(Command::Mark);
+    QCOMPARE(found->markedCount(), 1);
+    window_->execute(Command::Pack);
+    auto* panel = left()->findChild<PackPanel*>();
+    QVERIFY(panel && panel->isVisible());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    const QStringList made = QDir(b_).entryList({QStringLiteral("*.zip")});
+    QCOMPARE(made.size(), 1);
+    QProcess list;
+    list.start(QStringLiteral("bsdtar"), {QStringLiteral("-tf"), b_ + '/' + made.first()});
+    QVERIFY(list.waitForFinished(10000));
+    QCOMPARE(list.readAllStandardOutput().trimmed(), QByteArray("sub/deep.txt"));
+    // The job is over: its mark is spent, and the tab still shows results.
+    QTRY_COMPARE(found->markedCount(), 0);
+    QCOMPARE(found->searchPattern(), QStringLiteral("deep"));
+    QTRY_COMPARE(found->entryNames().size(), 2);
 }
 
 void WindowTest::syncPanel()

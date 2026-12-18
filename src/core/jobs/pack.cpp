@@ -90,7 +90,7 @@ void PackJob::run()
 
     Scan scan{*this, p, {}};
     for (const QByteArray& name : names_)
-        scan.entry(parent_.child(name), name);
+        scan.entry(parent_.descendant(name), name);
     if (isAborted()) {
         finish();
         return;
