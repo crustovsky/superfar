@@ -597,21 +597,27 @@ void WindowTest::functionBarLayers()
     QTRY_COMPARE(window_->size(), before);
     // Too narrow even for two rows, what does not fit is cut at the
     // end: the key and the start of the word stay (#104).
+    // One row is the widest layer's and this bar shows the plain one,
+    // so how narrow it must be for a cut depends on the font and on what
+    // the other layers hold: narrower by steps until one is seen.
     {
         FuncBar narrow;
-        narrow.resize(oneRow * 2 / 5, 2 * rowHeight);
         narrow.show();
         const auto own = narrow.findChildren<QToolButton*>();
         bool cut = false;
-        for (int i = 0; i < own.size(); ++i) {
-            const QString shown = narrow.shownLabel(i);
-            QVERIFY2(shown.startsWith(QStringLiteral("F%1").arg(i + 1)), qPrintable(shown));
-            QString head = shown;
-            if (head.endsWith(QChar(0x2026))) {
-                head.chop(1);
-                cut = true;
+        for (int width = oneRow * 2 / 5; !cut && width > oneRow / 6; width = width * 9 / 10) {
+            narrow.resize(width, 2 * rowHeight);
+            QCoreApplication::processEvents();
+            for (int i = 0; i < own.size(); ++i) {
+                const QString shown = narrow.shownLabel(i);
+                QVERIFY2(shown.startsWith(QStringLiteral("F%1").arg(i + 1)), qPrintable(shown));
+                QString head = shown;
+                if (head.endsWith(QChar(0x2026))) {
+                    head.chop(1);
+                    cut = true;
+                }
+                QVERIFY2(own[i]->text().startsWith(head), qPrintable(shown));
             }
-            QVERIFY2(own[i]->text().startsWith(head), qPrintable(shown));
         }
         QVERIFY(cut);
     }
