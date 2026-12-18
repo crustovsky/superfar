@@ -157,6 +157,7 @@ private Q_SLOTS:
     void findResultsPack();
     void deleteInResultsKeepsTheCursor();
     void oneKeyTwoLines();
+    void viewerLoadsOnInAOneLineFile();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1437,6 +1438,36 @@ void WindowTest::oneKeyTwoLines()
     }
     QVERIFY(applyBindings({{QStringLiteral("Nonsense"), {QStringLiteral("F5")}}}).contains(QStringLiteral("unknown command Nonsense")));
     QCOMPARE(lookup(f5), Command::Copy);
+}
+
+void WindowTest::viewerLoadsOnInAOneLineFile()
+{
+    // F3 loaded the next window when the vertical bar reached its end. A
+    // file of one long line has no such bar: it stayed at the first 1 MiB
+    // whatever was pressed. And a character cut by a window's end came
+    // out as U+FFFD twice (#167).
+    constexpr int kWindow = 1024 * 1024;
+    QByteArray content(kWindow - 1, 'a');
+    content += QByteArrayLiteral("\xc3\xa9");  // one character, half in each window
+    content += QByteArray(kWindow + 1000, 'b');
+    write(a_ + "/min.json", content);
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("min.json")));
+    tab->view()->setCurrentIndex(tab->view()->model()->index(tab->entryNames().indexOf(QStringLiteral("min.json")), 0));
+    QTest::keyClick(tab->view(), Qt::Key_F3);
+    QTRY_VERIFY(left()->findChild<Viewer*>());
+    auto* text = left()->findChild<Viewer*>()->findChild<QPlainTextEdit*>();
+    QTRY_COMPARE(text->document()->characterCount() - 1, kWindow - 1);  // the cut character waits
+    QTest::qWait(50);
+    QCOMPARE(text->document()->characterCount() - 1, kWindow - 1);  // and nothing loads unasked
+    QTest::keyClick(text, Qt::Key_PageDown);
+    QTRY_COMPARE(text->document()->characterCount() - 1, 2 * kWindow - 1);
+    QTest::keyClick(text, Qt::Key_End, Qt::ControlModifier);
+    QTRY_COMPARE(text->document()->characterCount() - 1, int(content.size()) - 1);
+    const QString shown = text->toPlainText();
+    QCOMPARE(shown.count(QChar(0xfffd)), 0);
+    QCOMPARE(shown.at(kWindow - 1), QChar(0xe9));
+    QTest::keyClick(text, Qt::Key_Escape);
 }
 
 void WindowTest::syncPanel()

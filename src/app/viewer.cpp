@@ -11,6 +11,7 @@
 #include <QScrollBar>
 #include <QTextCursor>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 namespace {
 constexpr quint32 kWindow = 1024 * 1024;
@@ -37,6 +38,7 @@ Viewer::Viewer(Config* config, QWidget* parent)
     text_->setLineWrapMode(QPlainTextEdit::NoWrap);
     text_->setUndoRedoEnabled(false);
     text_->installEventFilter(this);
+    text_->viewport()->installEventFilter(this);
     setFocusProxy(text_);
 
     connect(reader_, &core::Reader::opened, this, [this](quint64 size) {
@@ -49,6 +51,30 @@ Viewer::Viewer(Config* config, QWidget* parent)
         if (value >= text_->verticalScrollBar()->maximum() - 2)
             loadMore();
     });
+    // A file of few lines has no further down to scroll: the end of a
+    // long line asks for more too.
+    connect(text_->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+        if (value > 0 && value >= text_->horizontalScrollBar()->maximum() - 2)
+            loadMore();
+    });
+}
+
+// Going down at the bottom moves no scroll bar, least of all in a file
+// that is one line (minified JSON): the key or the wheel itself asks for
+// the next window. The event goes on to the text view as it was.
+bool Viewer::eventFilter(QObject* watched, QEvent* event)
+{
+    bool down = false;
+    if (event->type() == QEvent::KeyPress && watched == text_) {
+        const int key = static_cast<QKeyEvent*>(event)->key();
+        down = key == Qt::Key_PageDown || key == Qt::Key_Down || key == Qt::Key_End || key == Qt::Key_Space;
+    } else if (event->type() == QEvent::Wheel && watched == text_->viewport()) {
+        down = static_cast<QWheelEvent*>(event)->angleDelta().y() < 0;
+    }
+    const QScrollBar* bar = text_->verticalScrollBar();
+    if (down && bar->value() >= bar->maximum() - 2)
+        loadMore();
+    return QWidget::eventFilter(watched, event);
 }
 
 void Viewer::open(const core::Location& file)
@@ -79,6 +105,7 @@ void Viewer::clear()
     text_->setFont(textFont_);
     size_ = loaded_ = 0;
     hex_ = loading_ = false;
+    decoder_ = QStringDecoder(QStringDecoder::Utf8);
     status_->clear();
 }
 
@@ -101,7 +128,9 @@ void Viewer::onData(quint64 offset, const QByteArray& bytes)
             text_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     }
     loaded_ += static_cast<quint64>(bytes.size());
-    const QString chunk = hex_ ? hexDump(offset, bytes) : QString::fromUtf8(bytes);
+    // The decoder keeps the bytes of a character that a window cuts in two
+    // and gives the character with the next one.
+    const QString chunk = hex_ ? hexDump(offset, bytes) : QString(decoder_(bytes));
     QTextCursor cursor(text_->document());
     cursor.movePosition(QTextCursor::End);
     cursor.insertText(chunk);
@@ -132,7 +161,7 @@ void Viewer::changeEvent(QEvent* event)
 void Viewer::updateStatus()
 {
     status_->setText(loaded_ >= size_ ? tr("%1, %2").arg(jobfmt::bytes(size_), hex_ ? tr("hex") : tr("text"))
-                                      : tr("%1 of %2 loaded, scroll for more")
+                                      : tr("%1 of %2 loaded, scroll or PgDown for more")
                                             .arg(jobfmt::bytes(loaded_), jobfmt::bytes(size_)));
 }
 

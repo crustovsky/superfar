@@ -10,6 +10,7 @@
 #include "keymap.h"
 
 #include <QFont>
+#include <QStringDecoder>
 #include <QWidget>
 
 class Config;
@@ -35,6 +36,7 @@ Q_SIGNALS:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
 
 private:
@@ -53,6 +55,7 @@ private:
     QByteArray name_;
     quint64 size_ = 0;
     quint64 loaded_ = 0;
+    QStringDecoder decoder_{QStringDecoder::Utf8};  // carries a character cut by a window's end
     bool hex_ = false;
     bool loading_ = false;
 };
