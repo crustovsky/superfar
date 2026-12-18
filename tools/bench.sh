@@ -41,8 +41,16 @@ command -v jq >/dev/null || { echo "jq needed" >&2; exit 1; }
 
 prepare() {
     if [[ ! -f $DATA/.ready ]]; then
+        # BENCH_DIR may name anything: only a folder this script began
+        # (.superfar-bench, set before the first file) is cleared.
+        if [[ -e $DATA && ! -f $DATA/.superfar-bench && -n $(ls -A "$DATA" 2>/dev/null || echo x) ]]; then
+            echo "bench: $DATA exists and is not a bench folder; name a new or an empty one in BENCH_DIR" >&2
+            exit 1
+        fi
         echo "creating bench folders under $DATA" >&2
-        rm -rf "$DATA"
+        [[ -f $DATA/.superfar-bench ]] && rm -rf "$DATA"
+        mkdir -p "$DATA"
+        touch "$DATA/.superfar-bench"
         mkdir -p "$DATA/big" "$DATA/small"
         (cd "$DATA/big" && seq 1 90000 | sed 's/^/file/' | xargs touch && seq 1 10000 | sed 's/^/dir/' | xargs mkdir)
         (cd "$DATA/small" && seq 1 1800 | sed 's/^/file/' | xargs touch && seq 1 200 | sed 's/^/dir/' | xargs mkdir)
