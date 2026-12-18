@@ -91,6 +91,7 @@ private Q_SLOTS:
     void bookmarks();
     void mountsAndTrash();
     void findInTree();
+    void findStaysOnTheRootsDevice();
     void bookmarkToggle();
     void thumbnails();
     void renameRules();
@@ -680,6 +681,51 @@ void CoreTest::findInTree()
     finder.cancel();
     QTest::qWait(50);
     QVERIFY(fin.isEmpty());
+}
+
+// #152: the filesystem to stay on is the root's, not the first subfolder's.
+void CoreTest::findStaysOnTheRootsDevice()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString d = tmp.path();
+    QVERIFY(QDir(d).mkpath("mnt/inner"));
+    QVERIFY(QDir(d).mkpath("own/deep"));
+    QVERIFY(QDir(d).mkpath("other"));
+    touch(d + "/top.txt");
+    touch(d + "/mnt/away.txt");
+    touch(d + "/mnt/inner/away.txt");
+    touch(d + "/own/here.txt");
+    touch(d + "/own/deep/here.txt");
+    touch(d + "/other/here.txt");
+    const core::Location root = core::Location::fromPath(QFile::encodeName(d));
+
+    auto search = [&](core::Finder::DeviceOf deviceOf) {
+        core::Finder finder;
+        finder.setDeviceOf(std::move(deviceOf));
+        QStringList names;
+        bool done = false;
+        connect(&finder, &core::Finder::matches, [&](quint64, std::vector<core::Entry> e) {
+            for (const auto& entry : e)
+                names << entry.display;
+        });
+        connect(&finder, &core::Finder::finished, [&] { done = true; });
+        finder.start(root, QStringLiteral(".txt"), 1);
+        while (!done)
+            QTest::qWait(5);
+        names.sort();
+        return names;
+    };
+
+    // One subfolder is a mount point: it is skipped, whichever comes first.
+    QCOMPARE(search([](const QByteArray& rel, quint32 real) { return rel.startsWith("mnt") ? real + 1 : real; }),
+             QStringList({"other/here.txt", "own/deep/here.txt", "own/here.txt", "top.txt"}));
+    // Every subfolder is on one device that is not the root's: none is
+    // entered, where the first one used to say which device is "the root's".
+    QCOMPARE(search([](const QByteArray& rel, quint32 real) { return rel.isEmpty() ? real : real + 1; }),
+             QStringList({"top.txt"}));
+    // No hook: all of it is one filesystem.
+    QCOMPARE(search(nullptr).size(), 6);
 }
 
 void CoreTest::bookmarkToggle()

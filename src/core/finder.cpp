@@ -25,6 +25,7 @@ struct Finder::Run {
     Location root;
     QString pattern;
     quint64 generation;
+    Finder::DeviceOf deviceOf;
     GPtr<GCancellable> cancellable{g_cancellable_new()};
     std::thread thread;
 
@@ -53,8 +54,20 @@ struct Finder::Run {
         std::vector<Entry> batch;
         quint64 scanned = 0;
         size_t found = 0;
+        // The filesystem to stay on is the root's own. Taken from the first
+        // subfolder met, a mount point there kept the walk off everything else.
         quint32 device = 0;
         bool haveDevice = false;
+        {
+            GPtr<GFileInfo> info(g_file_query_info(root.gfile(), G_FILE_ATTRIBUTE_UNIX_DEVICE, G_FILE_QUERY_INFO_NONE,
+                                                   cancellable.get(), nullptr));
+            if (info && g_file_info_has_attribute(info.get(), G_FILE_ATTRIBUTE_UNIX_DEVICE)) {
+                haveDevice = true;
+                device = g_file_info_get_attribute_uint32(info.get(), G_FILE_ATTRIBUTE_UNIX_DEVICE);
+                if (deviceOf)
+                    device = deviceOf(QByteArray(), device);
+            }
+        }
         QElapsedTimer since;
         since.start();
 
@@ -93,11 +106,9 @@ struct Finder::Run {
                 const GFileType type = g_file_info_get_file_type(info);
                 if (type == G_FILE_TYPE_DIRECTORY) {
                     const bool has = g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_UNIX_DEVICE);
-                    const quint32 dev = has ? g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_DEVICE) : 0;
-                    if (!haveDevice && has) {
-                        haveDevice = true;
-                        device = dev;
-                    }
+                    quint32 dev = has ? g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_DEVICE) : 0;
+                    if (has && deviceOf)
+                        dev = deviceOf(rel, dev);
                     if (!has || !haveDevice || dev == device)
                         pending.push_back({GPtr<GFile>(G_FILE(g_object_ref(child))), rel, relDisplay});
                 }
@@ -164,6 +175,7 @@ void Finder::start(const Location& root, const QString& pattern, quint64 generat
     run_->root = root;
     run_->pattern = pattern;
     run_->generation = generation;
+    run_->deviceOf = deviceOf_;
     std::shared_ptr<Run> run = run_;
     run_->thread = std::thread([run] { run->walk(); });
 }

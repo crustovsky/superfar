@@ -10,6 +10,7 @@
 
 #include <QObject>
 #include <QString>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -25,6 +26,12 @@ public:
     void cancel();
     bool running() const { return run_ != nullptr; }
 
+    // The device a folder is taken to be on: its path relative to the root
+    // (empty for the root) and the one GIO gave. For tests, which cannot
+    // mount; called on the worker.
+    using DeviceOf = std::function<quint32(const QByteArray& rel, quint32 real)>;
+    void setDeviceOf(DeviceOf fn) { deviceOf_ = std::move(fn); }
+
     // True when needle is a subsequence of hay, both case-folded.
     static bool nameMatches(const QString& hay, const QString& needle);
 
@@ -34,6 +41,7 @@ Q_SIGNALS:
 
 private:
     struct Run;
+    DeviceOf deviceOf_;
     std::shared_ptr<Run> run_;
 };
 
