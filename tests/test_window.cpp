@@ -157,6 +157,7 @@ private Q_SLOTS:
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
     void promptFromTheMenuKeepsTheKeys();
+    void treeNodeGoesWhileListed();
     void focusComesBackToTheList();
     void archivePasswords();
     void previewZoom();
@@ -1063,6 +1064,44 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::treeNodeGoesWhileListed()
+{
+    // A root or a folder that leaves the tree while it is being listed:
+    // the listing used to report into the freed node (#156). What this
+    // shows is for the sanitizer build to see.
+    for (int i = 0; i < 40; ++i)
+        QVERIFY(QDir().mkpath(a_ + QStringLiteral("/sub/d%1/deeper").arg(i)));
+    for (int round = 0; round < 20; ++round) {
+        TreeModel model;
+        TreeModel::Root root;
+        root.key = QStringLiteral("r");
+        root.name = QStringLiteral("r");
+        root.location = core::Location::fromPath(QFile::encodeName(a_ + "/sub"));
+        model.setRoots({root});
+        const QModelIndex top = model.index(0, 0);
+        QSignalSpy loaded(&model, &TreeModel::loaded);
+        if (round % 2 == 0) {
+            // The root itself goes mid-listing.
+            model.load(top);
+            model.setRoots({});
+        } else {
+            // A folder is listed, deleted, and its parent refreshed.
+            model.load(top);
+            QVERIFY(loaded.wait(2000));
+            const QModelIndex child = model.index(round % 40, 0, top);
+            QVERIFY(child.isValid());
+            const QString path = QFile::decodeName(model.locationAt(child).path());
+            QVERIFY(QDir(path).removeRecursively());
+            model.load(child);
+            model.refresh(top);
+        }
+        QTest::qWait(30);
+        QCOMPARE(model.rowCount(), round % 2 == 0 ? 0 : 1);
+        if (round % 2)
+            QVERIFY(QDir().mkpath(a_ + QStringLiteral("/sub/d%1/deeper").arg(round % 40)));
+    }
 }
 
 void WindowTest::promptFromTheMenuKeepsTheKeys()

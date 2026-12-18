@@ -27,6 +27,22 @@ struct TreeModel::Node {
     std::vector<core::Entry> pending;
     core::Listing* listing = nullptr;
     std::unique_ptr<TreeModel::Root> root;  // set on top-level nodes
+
+    Node() = default;
+    Node(const Node&) = delete;
+    Node& operator=(const Node&) = delete;
+    // A node can go while it is listed (its root is unmounted, its
+    // folder deleted): the listing's slots hold this node, so they are
+    // cut off before anything else, and the listing ends with it. Not
+    // deleted here: this may run inside one of that listing's signals.
+    ~Node()
+    {
+        if (!listing)
+            return;
+        listing->disconnect();
+        listing->cancel();
+        listing->deleteLater();
+    }
 };
 
 TreeModel::TreeModel(QObject* parent)
