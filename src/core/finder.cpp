@@ -175,8 +175,11 @@ void Finder::cancel()
     g_cancellable_cancel(run_->cancellable.get());
     *run_->alive = false;
     run_->owner = nullptr;
+    // Let go, not waited for: the worker holds the run and ends at its
+    // next entry, but a read on a mount that no longer answers would
+    // hold the window with it.
     if (run_->thread.joinable())
-        run_->thread.join();
+        run_->thread.detach();
     run_.reset();
 }
 

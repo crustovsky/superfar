@@ -82,6 +82,7 @@ private Q_SLOTS:
     void dirSizeCount();
     void dirSizeWalk();
     void dirSizeCancel();
+    void dirSizeQuitDuringAWalk();
     void readerWindows();
     void details();
     void textTypes();
@@ -433,6 +434,31 @@ void CoreTest::dirSizeCancel()
         QTest::qWait(5);
     QCOMPARE(results.last().at(0).toULongLong(), 2u);
     QCOMPARE(results.last().at(2).value<core::DirSize>().files, 2000u);
+}
+
+void CoreTest::dirSizeQuitDuringAWalk()
+{
+    // Quitting with a walk under way waited for the walk: seconds on a
+    // large tree, for ever on a mount that no longer answers (#165).
+    // The walk is told to stop, and the pool does not wait for it.
+    auto pool = std::make_unique<core::DirSizePool>();
+    core::DirSizer sizer(pool.get());
+    QSignalSpy results(&sizer, &core::DirSizer::result);
+    sizer.request(core::Location::fromPath("/"), "usr", 1, true);
+    QVERIFY(results.wait(5000));
+    if (results.last().at(2).value<core::DirSize>().complete)
+        QSKIP("/usr is walked before the walk can be interrupted");
+    QElapsedTimer timer;
+    timer.start();
+    pool.reset();
+    const qint64 took = timer.elapsed();
+    QVERIFY2(took < 100, qPrintable(QStringLiteral("%1 ms").arg(took)));
+    const qsizetype seen = results.count();
+    QTest::qWait(300);
+    QCOMPARE(results.count(), seen);  // and nothing arrives from it afterwards
+    // The client outlives its pool without harm.
+    sizer.request(core::Location::fromPath("/"), "usr", 2, false);
+    sizer.cancelAll();
 }
 
 void CoreTest::readerWindows()

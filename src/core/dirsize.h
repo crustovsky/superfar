@@ -50,22 +50,19 @@ private:
     struct Task;
     struct Cache;
     struct Delivery;
+    struct Shared;
 
     void submit(std::shared_ptr<Task> task);
     void purgeCancelled();
     void startWorkers();
-    void workerLoop();
-    DirSize compute(const std::shared_ptr<Task>& task);
-    void post(const std::shared_ptr<Task>& task, const DirSize& size);
     void deliver(const std::shared_ptr<Task>& task, const DirSize& size);  // main thread
 
+    // The queue, the cache and the lock: each worker holds them too. At
+    // the end the workers are told to stop and let go, not waited for: a
+    // walk stops at its next entry, but one in a read on a mount that no
+    // longer answers never comes back, and quitting must.
+    std::shared_ptr<Shared> shared_;
     std::vector<std::thread> workers_;
-    std::mutex mutex_;
-    std::condition_variable cv_;
-    std::deque<std::shared_ptr<Task>> queue_;
-    std::unique_ptr<Cache> cache_;  // guarded by mutex_
-    std::shared_ptr<bool> alive_;   // main thread only
-    bool quit_ = false;
 };
 
 class DirSizer : public QObject {

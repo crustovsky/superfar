@@ -157,6 +157,9 @@ private Q_SLOTS:
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
     void promptFromTheMenuKeepsTheKeys();
+    void treeNodeGoesWhileListed();
+    void treeRowsGoUnderTheCursor();
+    void answersAfterTheirAskerIsGone();
     void focusComesBackToTheList();
     void archivePasswords();
     void previewZoom();
@@ -1063,6 +1066,127 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::answersAfterTheirAskerIsGone()
+{
+    // Callbacks that held a raw pointer to a tab, a preview or a panel
+    // (#158). What the old code did here is for the sanitizer to see.
+    Tab* first = left()->activeTab();
+    window_->execute(Command::NewTab);
+    QTRY_VERIFY(left()->activeTab() != first);
+    QPointer<Tab> second = left()->activeTab();
+    window_->execute(Command::EditPath);
+    QTRY_VERIFY(promptEdit());
+    window_->execute(Command::CloseTab);  // as the mouse can, with the prompt still open
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QTRY_VERIFY(!second);
+    promptEdit()->setText(b_);
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(!promptEdit());
+    QCOMPARE(first->location(), loc(a_));  // it was for the tab that is gone
+
+    // The details of a file are asked for and cannot be called off: the
+    // preview and the properties panel go before the answer comes.
+    first->view()->setCurrentIndex(first->view()->model()->index(static_cast<int>(first->entryNames().indexOf("one.txt")), 0));
+    window_->execute(Command::Preview);
+    window_->execute(Command::Properties);
+    window_.reset();
+    QTest::qWait(200);
+}
+
+void WindowTest::treeRowsGoUnderTheCursor()
+{
+    // The row under the tree's cursor is removed and Qt moves the cursor
+    // to its neighbour: that navigated the tab, or mounted a volume
+    // (#157). Only the user chooses.
+    const auto root = [](const QString& key, const core::Location& location) {
+        TreeModel::Root r;
+        r.key = key;
+        r.name = key;
+        r.location = location;
+        if (!location.isValid())
+            r.placeId = QStringLiteral("volume");
+        return r;
+    };
+    const TreeModel::Root all = root(QStringLiteral("all"), loc(QFileInfo(a_).path()));
+    const TreeModel::Root a = root(QStringLiteral("a"), loc(a_));
+    const TreeModel::Root b = root(QStringLiteral("b"), loc(b_));
+    const TreeModel::Root volume = root(QStringLiteral("v"), {});
+    Tree tree;
+    auto* model = qobject_cast<TreeModel*>(tree.model());
+    tree.resize(300, 400);
+    tree.show();
+    tree.setRoots({all, a, b, volume});
+    tree.reveal(loc(a_));
+    QTRY_COMPARE(tree.currentIndex().row(), 1);
+    QSignalSpy folders(&tree, &Tree::folderChosen);
+    QSignalSpy places(&tree, &Tree::placeChosen);
+    tree.setRoots({all, b, volume});  // the bookmark is removed: Qt is on b now
+    QTest::qWait(50);
+    QCOMPARE(folders.count(), 0);
+    // Back where the tab is, which is under the first root now.
+    QTRY_COMPARE(model->locationAt(tree.currentIndex()), loc(a_));
+    QVERIFY(tree.currentIndex().parent().isValid());
+    tree.reveal(loc(b_));
+    QTRY_COMPARE(tree.currentIndex().row(), 1);
+    QVERIFY(!tree.currentIndex().parent().isValid());
+    tree.setRoots({volume});  // the neighbour is an unmounted volume
+    QTest::qWait(50);
+    QCOMPARE(places.count(), 0);
+    QCOMPARE(folders.count(), 0);
+
+    // A folder chosen under the first root that is a root itself: the
+    // cursor stays where the choice was made.
+    tree.setRoots({all, a});
+    const QModelIndex top = model->index(0, 0);
+    model->load(top);
+    QTRY_VERIFY(model->childNamed(top, QFile::encodeName(QFileInfo(a_).fileName())).isValid());
+    const QModelIndex chosen = model->childNamed(top, QFile::encodeName(QFileInfo(a_).fileName()));
+    tree.expand(top);
+    tree.setCurrentIndex(chosen);  // as a click or an arrow does
+    QCOMPARE(folders.count(), 1);
+    tree.reveal(loc(a_));  // the tab went there, the window says so
+    QTest::qWait(50);
+    QCOMPARE(tree.currentIndex(), chosen);
+}
+
+void WindowTest::treeNodeGoesWhileListed()
+{
+    // A root or a folder that leaves the tree while it is being listed:
+    // the listing used to report into the freed node (#156). What this
+    // shows is for the sanitizer build to see.
+    for (int i = 0; i < 40; ++i)
+        QVERIFY(QDir().mkpath(a_ + QStringLiteral("/sub/d%1/deeper").arg(i)));
+    for (int round = 0; round < 20; ++round) {
+        TreeModel model;
+        TreeModel::Root root;
+        root.key = QStringLiteral("r");
+        root.name = QStringLiteral("r");
+        root.location = core::Location::fromPath(QFile::encodeName(a_ + "/sub"));
+        model.setRoots({root});
+        const QModelIndex top = model.index(0, 0);
+        QSignalSpy loaded(&model, &TreeModel::loaded);
+        if (round % 2 == 0) {
+            // The root itself goes mid-listing.
+            model.load(top);
+            model.setRoots({});
+        } else {
+            // A folder is listed, deleted, and its parent refreshed.
+            model.load(top);
+            QVERIFY(loaded.wait(2000));
+            const QModelIndex child = model.index(round % 40, 0, top);
+            QVERIFY(child.isValid());
+            const QString path = QFile::decodeName(model.locationAt(child).path());
+            QVERIFY(QDir(path).removeRecursively());
+            model.load(child);
+            model.refresh(top);
+        }
+        QTest::qWait(30);
+        QCOMPARE(model.rowCount(), round % 2 == 0 ? 0 : 1);
+        if (round % 2)
+            QVERIFY(QDir().mkpath(a_ + QStringLiteral("/sub/d%1/deeper").arg(round % 40)));
+    }
 }
 
 void WindowTest::promptFromTheMenuKeepsTheKeys()

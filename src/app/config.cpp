@@ -9,11 +9,15 @@
 
 namespace {
 constexpr int kHistoryLimit = 500;
+// The state file is the app's own, and still a file: a count or a size
+// that no session wrote is cut to what one could have.
+constexpr int kTabLimit = 200;
+constexpr int kWindowLimit = 16384;
 
 QList<Config::TabState> readTabs(QSettings& s, const QString& side)
 {
     QList<Config::TabState> out;
-    const int n = s.beginReadArray(QStringLiteral("session/") + side);
+    const int n = std::min(s.beginReadArray(QStringLiteral("session/") + side), kTabLimit);
     for (int i = 0; i < n; ++i) {
         s.setArrayIndex(i);
         Config::TabState t;
@@ -275,7 +279,8 @@ void Config::setSplitterSizes(const QString& name, const QList<int>& sizes)
 
 QSize Config::windowSize() const
 {
-    return state_.value(QStringLiteral("window/size"), QSize()).toSize();
+    const QSize size = state_.value(QStringLiteral("window/size"), QSize()).toSize();
+    return size.isValid() ? size.boundedTo(QSize(kWindowLimit, kWindowLimit)) : QSize();
 }
 
 void Config::setWindowSize(const QSize& size)

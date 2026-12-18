@@ -27,6 +27,22 @@ struct TreeModel::Node {
     std::vector<core::Entry> pending;
     core::Listing* listing = nullptr;
     std::unique_ptr<TreeModel::Root> root;  // set on top-level nodes
+
+    Node() = default;
+    Node(const Node&) = delete;
+    Node& operator=(const Node&) = delete;
+    // A node can go while it is listed (its root is unmounted, its
+    // folder deleted): the listing's slots hold this node, so they are
+    // cut off before anything else, and the listing ends with it. Not
+    // deleted here: this may run inside one of that listing's signals.
+    ~Node()
+    {
+        if (!listing)
+            return;
+        listing->disconnect();
+        listing->cancel();
+        listing->deleteLater();
+    }
 };
 
 TreeModel::TreeModel(QObject* parent)
@@ -113,8 +129,9 @@ QModelIndex TreeModel::rootFor(const core::Location& dir) const
         const QByteArray rel = dir.relativePathFrom(c->location);
         if (rel.isNull())
             continue;
-        const int depth = rel.isEmpty() ? 1000 : 1000 - static_cast<int>(rel.count('/'));
-        // The deepest root (fewest remaining components) wins.
+        // The deepest root (fewest remaining components) wins, the
+        // folder's own root over one that holds it as a child.
+        const int depth = rel.isEmpty() ? 1001 : 1000 - static_cast<int>(rel.count('/'));
         if (depth > bestDepth) {
             bestDepth = depth;
             best = indexOf(c.get());
@@ -408,6 +425,19 @@ Tree::Tree(QWidget* parent)
     : QTreeView(parent)
     , model_(new TreeModel(this))
 {
+    // Before setModel, so these run before the view's own: when the row
+    // under the cursor goes (a bookmark removed, a volume unmounted, a
+    // folder deleted) Qt moves the cursor to a neighbour, and that is
+    // not the user choosing it (rule 14). The cursor then goes back to
+    // where the tab is.
+    connect(model_, &QAbstractItemModel::rowsAboutToBeRemoved, this, [this] { ++removing_; });
+    connect(model_, &QAbstractItemModel::rowsRemoved, this, [this] {
+        QMetaObject::invokeMethod(this, [this] {
+            if (--removing_ > 0 || !std::exchange(moved_, false) || !shown_.isValid())
+                return;
+            reveal(shown_);
+        }, Qt::QueuedConnection);
+    });
     setModel(model_);
     setHeaderHidden(true);
     setUniformRowHeights(true);
@@ -430,6 +460,10 @@ Tree::Tree(QWidget* parent)
     });
     connect(selectionModel(), &QItemSelectionModel::currentChanged, this,
             [this](const QModelIndex& current, const QModelIndex&) {
+                if (removing_ > 0) {
+                    moved_ = true;
+                    return;
+                }
                 if (guard_ || !current.isValid())
                     return;
                 const core::Location loc = model_->locationAt(current);
@@ -485,6 +519,7 @@ const TreeModel::Root* Tree::currentPlace() const
 
 void Tree::reveal(const core::Location& dir)
 {
+    shown_ = dir;
     pending_ = dir;
     if (isVisible())
         continueReveal();
@@ -523,6 +558,13 @@ void Tree::continueReveal()
 {
     if (!pending_.isValid())
         return;
+    // Already there: a folder chosen under Filesystem that is a root of
+    // its own too (a bookmark, a mount point) keeps the cursor where the
+    // choice was made, and the arrows go on from there.
+    if (currentIndex().isValid() && model_->locationAt(currentIndex()) == pending_) {
+        pending_ = {};
+        return;
+    }
     QModelIndex idx = model_->rootFor(pending_);
     if (!idx.isValid()) {
         pending_ = {};
