@@ -4,6 +4,7 @@
 #include "flowlayout.h"
 
 #include "config.h"
+#include "core/jobs/pack.h"
 
 #include <QGuiApplication>
 #include <QComboBox>
@@ -42,6 +43,8 @@ PackPanel::PackPanel(Config* config, QWidget* parent)
     , format_(new QComboBox(this))
     , level_(new QComboBox(this))
     , destination_(new QComboBox(this))
+    , password_(new QLineEdit(this))
+    , note_(new QLabel(this))
     , queue_(new QPushButton(tr("&Queue"), this))
 {
     auto* layout = new QVBoxLayout(this);
@@ -73,7 +76,14 @@ PackPanel::PackPanel(Config* config, QWidget* parent)
     destination_->setMinimumContentsLength(12);
     destination_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     choices->addWidget(FlowLayout::cell({intoLabel, destination_}, this));
+    auto* passwordLabel = new QLabel(tr("Pass&word"), this);
+    passwordLabel->setBuddy(password_);
+    password_->setEchoMode(QLineEdit::Password);
+    choices->addWidget(FlowLayout::cell({passwordLabel, password_}, this));
     layout->addLayout(choices);
+    note_->setWordWrap(true);
+    note_->hide();
+    layout->addWidget(note_);
 
     auto* actions = new QHBoxLayout;
     actions->addStretch(1);
@@ -101,7 +111,17 @@ PackPanel::PackPanel(Config* config, QWidget* parent)
     level_->setCurrentIndex(std::max(0, level_->findData(config_->choice(kGroup, QStringLiteral("level"), QStringLiteral("normal")))));
     destination_->setCurrentIndex(std::max(0, destination_->findData(config_->choice(kGroup, QStringLiteral("destination"), QStringLiteral("other")))));
 
-    connect(format_, &QComboBox::currentIndexChanged, this, [this] { ext_->setText(QString::fromLatin1(extension())); });
+    // A tar has nowhere to keep a password: the field says so and is off.
+    const auto formatChanged = [this] {
+        ext_->setText(QString::fromLatin1(extension()));
+        const bool takes = core::PackJob::takesPassword(extension());
+        password_->setEnabled(takes);
+        password_->setPlaceholderText(takes ? tr("none") : tr("zip and 7z only"));
+        note_->hide();
+    };
+    connect(format_, &QComboBox::currentIndexChanged, this, formatChanged);
+    connect(password_, &QLineEdit::textEdited, note_, &QWidget::hide);
+    formatChanged();
     connect(packBtn, &QPushButton::clicked, this, [this] { pack(false); });
     connect(queue_, &QPushButton::clicked, this, [this] { pack(true); });
     connect(closeBtn, &QPushButton::clicked, this, &PackPanel::closed);
@@ -116,6 +136,8 @@ void PackPanel::show(const QString& what, const QByteArray& stem, const core::Lo
     title_->setText(tr("Pack %1 from %2").arg(what, here.displayPath()));
     name_->setText(QString::fromUtf8(stem));
     name_->selectAll();
+    password_->clear();  // one archive's, never the next one's
+    note_->hide();
     destination_->setItemText(0, tr("the other pane: %1").arg(other.displayPath()));
     destination_->setItemText(1, tr("this folder"));
 }
@@ -147,11 +169,22 @@ void PackPanel::pack(bool queued)
         name_->setFocus();
         return;
     }
+    const QByteArray password = password_->isEnabled() ? password_->text().toUtf8() : QByteArray();
+    if (!password.isEmpty()) {
+        // Said here, before a job that could only fail.
+        if (const QString missing = core::PackJob::passwordToolMissing(); !missing.isEmpty()) {
+            note_->setText(missing);
+            note_->show();
+            password_->setFocus();
+            return;
+        }
+    }
     config_->setChoice(kGroup, QStringLiteral("format"), format_->currentText());
     config_->setChoice(kGroup, QStringLiteral("level"), level_->currentData().toString());
     config_->setChoice(kGroup, QStringLiteral("destination"), destination_->currentData().toString());
     const bool other = destination_->currentData().toString() == QLatin1String("other");
-    Q_EMIT accepted(stem + extension(), options(), other ? other_ : here_, queued);
+    password_->clear();
+    Q_EMIT accepted(stem + extension(), options(), other ? other_ : here_, queued, password);
 }
 
 void PackPanel::keyPressEvent(QKeyEvent* event)

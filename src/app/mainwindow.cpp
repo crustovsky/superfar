@@ -151,8 +151,10 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
         });
         connect(pane, &Pane::packRequested, this,
                 [this, pane](const core::Location& parent, const std::vector<QByteArray>& names,
-                             const core::Location& archive, const QByteArray& options, bool queued) {
+                             const core::Location& archive, const QByteArray& options, bool queued,
+                             const QByteArray& password) {
                     auto* job = new core::PackJob(parent, names, archive, options);
+                    job->setPassword(password);
                     job->setSubject(names.size() == 1 ? parent.descendant(names.front()).displayName()
                                                       : counted(static_cast<qint64>(names.size()), tr("item"), tr("items")));
                     job->setPlan(tr("%1 from %2 into %3").arg(job->subject(), parent.displayPath(), archive.displayPath()));

@@ -28,6 +28,13 @@ Args listArgs(const QByteArray& archive);
 // Members below are whole paths; none means all.
 Args extractArgs(const QByteArray& archive, const QByteArray& into, const std::vector<QByteArray>& members);
 
+// A new zip or 7z with a password, which 7z asks for on its stdin: AES
+// for a zip, the names too in a 7z. Run in the folder the names are
+// below; they are arguments, a list file would trim and unquote them.
+Args packArgs(const QByteArray& archive, const std::vector<QByteArray>& names, bool best);
+// Whether packArgs can write it: a zip or a 7z by its name.
+bool packs(const QByteArray& archive);
+
 bool installed();
 QString notInstalled();
 

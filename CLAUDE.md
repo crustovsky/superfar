@@ -98,9 +98,9 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   checked differences through the job engine
 - Shift+F6 extracts the marked archives whole, one job each, into the other
   pane's folder or one typed (made if missing); on an archive's right-click menu
-- Alt+F5 pack panel: the marked items into a new zip, tar.gz, tar.xz,
-  tar.zst or 7z (name, level, this folder or the other pane's) by
-  bsdtar in a child, with progress, conflict and abort like a copy
+- Alt+F5 pack panel: the marked items into a new zip, tar.gz, tar.xz, tar.zst
+  or 7z (name, level, this folder or the other pane's) by bsdtar in a child, like
+  a copy; a zip or 7z under a password is 7z's, the password on its stdin
 - Ctrl+F3 the tree; Ctrl+F5 recursive sizes and counts for the tab (Items
   shows the direct count otherwise); Ctrl+F6 thumbnails (tumbler over D-Bus,
   taller rows); Ctrl+F7 (Ctrl+H) hidden files; Ctrl+F8 the column list;

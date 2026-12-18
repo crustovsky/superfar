@@ -371,7 +371,8 @@ void Pane::openPack(const core::Location& other)
         pack_ = new PackPanel(services_.config, this);
         connect(pack_, &PackPanel::closed, this, &Pane::closeOwnOverlay);
         connect(pack_, &PackPanel::accepted, this,
-                [this](const QByteArray& name, const QByteArray& options, const core::Location& destination, bool queued) {
+                [this](const QByteArray& name, const QByteArray& options, const core::Location& destination, bool queued,
+                       const QByteArray& password) {
                     Tab* t = activeTab();
                     if (!t)
                         return;
@@ -379,7 +380,7 @@ void Pane::openPack(const core::Location& other)
                     // paths below the root, which is where bsdtar starts.
                     const std::vector<QByteArray> names = t->selectedNames();
                     closeOwnOverlay();
-                    Q_EMIT packRequested(t->location(), names, destination.child(name), options, queued);
+                    Q_EMIT packRequested(t->location(), names, destination.child(name), options, queued, password);
                 });
     }
     // One item names the archive after itself (a file without its

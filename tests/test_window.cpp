@@ -179,6 +179,7 @@ private Q_SLOTS:
     void hiddenTreeNotesOnlyWhatItLoaded();
     void syncPanel();
     void packPanelEnterPacksOnce();
+    void packPanelTakesAPassword();
     void aQuestionWaitsItsTurn();
     void promptFromTheMenuKeepsTheKeys();
     void treeNodeGoesWhileListed();
@@ -1401,6 +1402,59 @@ void WindowTest::findResultsPack()
     QTRY_COMPARE(found->markedCount(), 0);
     QCOMPARE(found->searchPattern(), QStringLiteral("deep"));
     QTRY_COMPARE(found->entryNames().size(), 2);
+}
+
+void WindowTest::packPanelTakesAPassword()
+{
+    // The pack panel had no place for a password (#236).
+    if (QStandardPaths::findExecutable(QStringLiteral("7z")).isEmpty())
+        QSKIP("needs 7z");
+    window_->execute(Command::Pack);
+    auto* panel = left()->findChild<PackPanel*>();
+    QVERIFY(panel && panel->isVisible());
+    QLineEdit* password = nullptr;
+    for (QLineEdit* edit : panel->findChildren<QLineEdit*>())
+        if (edit->echoMode() == QLineEdit::Password)
+            password = edit;
+    QVERIFY(password);
+    // The first combo box is the format: a tar has nowhere to keep one.
+    auto* format = panel->findChild<QComboBox*>();
+    format->setCurrentIndex(format->findText(QStringLiteral("tar.gz")));
+    QVERIFY(!password->isEnabled());
+    QCOMPARE(password->placeholderText(), QStringLiteral("zip and 7z only"));
+    format->setCurrentIndex(format->findText(QStringLiteral("7z")));
+    QVERIFY(password->isEnabled());
+
+    QSignalSpy accepted(panel, &PackPanel::accepted);
+    password->setFocus();
+    QTest::keyClicks(password, QStringLiteral("hunter2"));
+    QTest::keyClick(password, Qt::Key_Return);
+    QCOMPARE(accepted.count(), 1);
+    QCOMPARE(accepted.first().at(4).toByteArray(), QByteArray("hunter2"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    const QStringList made = QDir(b_).entryList({QStringLiteral("*.7z")});
+    QCOMPARE(made.size(), 1);
+    // Its names are not to be read without the password.
+    QProcess list;
+    list.start(QStringLiteral("bsdtar"), {QStringLiteral("-tf"), b_ + '/' + made.first()});
+    QVERIFY(list.waitForFinished(10000));
+    QVERIFY(list.exitCode() != 0);
+    QVERIFY(!list.readAllStandardOutput().contains(".txt"));
+
+    // The next archive does not inherit it, and it is in no file.
+    window_->execute(Command::Pack);
+    QVERIFY(panel->isVisible());
+    QVERIFY(password->text().isEmpty());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    window_->close();
+    const QDir root(QFileInfo(a_).path());
+    const QStringList kept = root.entryList({QStringLiteral("*.ini")});
+    QVERIFY(!kept.isEmpty());
+    for (const QString& name : kept) {
+        QFile file(root.filePath(name));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY2(!file.readAll().contains("hunter2"), qPrintable(name));
+    }
 }
 
 void WindowTest::deleteInResultsKeepsTheCursor()

@@ -33,6 +33,32 @@ bool installed()
     return !QStandardPaths::findExecutable(QStringLiteral("7z")).isEmpty();
 }
 
+bool packs(const QByteArray& archive)
+{
+    const QByteArray lower = archive.toLower();
+    return lower.endsWith(".zip") || lower.endsWith(".7z");
+}
+
+Args packArgs(const QByteArray& archive, const std::vector<QByteArray>& names, bool best)
+{
+    // -p alone asks; -bb1 names each file as it goes in, -bse1 puts the
+    // errors among them; -spd and -- make every name a name.
+    std::vector<QByteArray> args = {"7z", "a", "-p", "-bb1", "-bsp0", "-bse1", "-spd", "-scsUTF-8"};
+    if (archive.toLower().endsWith(".zip")) {
+        args.push_back("-tzip");
+        args.push_back("-mem=AES256");
+    } else {
+        args.push_back("-t7z");
+        args.push_back("-mhe=on");
+    }
+    if (best)
+        args.push_back("-mx=9");
+    args.push_back("--");
+    args.push_back(archive);
+    args.insert(args.end(), names.begin(), names.end());
+    return Args(std::move(args));
+}
+
 QString notInstalled()
 {
     return QStringLiteral("7z is not installed (package 7zip); this encrypted archive cannot be opened without it");
