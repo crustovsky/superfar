@@ -22,6 +22,7 @@ const char* const kCountAttributes = "standard::name,standard::type";
 
 constexpr qint64 kPartialIntervalMs = 100;
 constexpr size_t kCacheLimit = 8192;
+constexpr int kQuitWaitMs = 250;
 
 struct CacheKey {
     quint64 device = 0;
@@ -57,27 +58,48 @@ struct DirSizePool::Task {
     bool cancelled() const { return g_cancellable_is_cancelled(cancellable.get()); }
 };
 
+struct DirSizePool::Shared {
+    DirSizePool* pool = nullptr;  // for deliveries: main thread only, while *alive
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);  // main thread only
+    std::mutex mutex;
+    std::condition_variable cv;  // work has come, or a worker has left
+    std::deque<std::shared_ptr<Task>> queue;
+    std::vector<std::shared_ptr<Task>> running;
+    Cache cache;
+    bool quit = false;
+    int workers = 0;
+
+    void loop();
+    DirSize compute(const std::shared_ptr<Task>& task);
+    void post(const std::shared_ptr<Task>& task, const DirSize& size);
+};
+
 DirSizePool::DirSizePool(QObject* parent)
     : QObject(parent)
-    , cache_(std::make_unique<Cache>())
-    , alive_(std::make_shared<bool>(true))
+    , shared_(std::make_shared<Shared>())
 {
+    shared_->pool = this;
     qRegisterMetaType<DirSize>();
 }
 
 DirSizePool::~DirSizePool()
 {
-    *alive_ = false;  // deliveries still queued on the main loop do nothing
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        quit_ = true;
-        for (const auto& t : queue_)
-            g_cancellable_cancel(t->cancellable.get());
-        queue_.clear();
-    }
-    cv_.notify_all();
+    Shared& s = *shared_;
+    *s.alive = false;  // deliveries still queued on the main loop do nothing
+    std::unique_lock<std::mutex> lock(s.mutex);
+    s.quit = true;
+    for (const auto& t : s.queue)
+        g_cancellable_cancel(t->cancellable.get());
+    s.queue.clear();
+    for (const auto& t : s.running)
+        g_cancellable_cancel(t->cancellable.get());  // a walk under way stops at its next entry
+    s.cv.notify_all();
+    // A moment for them to leave by themselves, which they do unless one
+    // is stuck in the kernel; then they are let go with what they hold.
+    s.cv.wait_for(lock, std::chrono::milliseconds(kQuitWaitMs), [&s] { return s.workers == 0; });
+    lock.unlock();
     for (auto& w : workers_)
-        w.join();
+        w.detach();
 }
 
 void DirSizePool::startWorkers()
@@ -85,47 +107,57 @@ void DirSizePool::startWorkers()
     if (!workers_.empty())
         return;
     const unsigned n = std::clamp(std::thread::hardware_concurrency(), 1u, 4u);
+    {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        shared_->workers = static_cast<int>(n);
+    }
     for (unsigned i = 0; i < n; ++i)
-        workers_.emplace_back([this] { workerLoop(); });
+        workers_.emplace_back([shared = shared_] { shared->loop(); });
 }
 
 void DirSizePool::submit(std::shared_ptr<Task> task)
 {
     startWorkers();
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        queue_.push_back(std::move(task));
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        shared_->queue.push_back(std::move(task));
     }
-    cv_.notify_one();
+    shared_->cv.notify_all();
 }
 
 void DirSizePool::purgeCancelled()
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::erase_if(queue_, [](const std::shared_ptr<Task>& t) { return t->cancelled(); });
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    std::erase_if(shared_->queue, [](const std::shared_ptr<Task>& t) { return t->cancelled(); });
 }
 
-void DirSizePool::workerLoop()
+void DirSizePool::Shared::loop()
 {
     for (;;) {
         std::shared_ptr<Task> task;
         {
-            std::unique_lock<std::mutex> lock(mutex_);
-            cv_.wait(lock, [this] { return quit_ || !queue_.empty(); });
-            if (quit_)
-                return;
-            task = std::move(queue_.front());
-            queue_.pop_front();
+            std::unique_lock<std::mutex> lock(mutex);
+            cv.wait(lock, [this] { return quit || !queue.empty(); });
+            if (quit)
+                break;
+            task = std::move(queue.front());
+            queue.pop_front();
+            running.push_back(task);
         }
-        if (task->cancelled())
-            continue;
-        const DirSize size = compute(task);
-        if (!task->cancelled())
-            post(task, size);
+        if (!task->cancelled()) {
+            const DirSize size = compute(task);
+            if (!task->cancelled())
+                post(task, size);
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        std::erase(running, task);
     }
+    std::lock_guard<std::mutex> lock(mutex);
+    --workers;
+    cv.notify_all();
 }
 
-DirSize DirSizePool::compute(const std::shared_ptr<Task>& taskPtr)
+DirSize DirSizePool::Shared::compute(const std::shared_ptr<Task>& taskPtr)
 {
     Task& task = *taskPtr;
     DirSize r;
@@ -156,8 +188,8 @@ DirSize DirSizePool::compute(const std::shared_ptr<Task>& taskPtr)
         key.modified = g_file_info_get_attribute_uint64(rootInfo.get(), G_FILE_ATTRIBUTE_TIME_MODIFIED) * 1000000
             + g_file_info_get_attribute_uint32(rootInfo.get(), G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC);
         key.recursive = task.recursive;
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (const auto it = cache_->find(key); it != cache_->end())
+        std::lock_guard<std::mutex> lock(mutex);
+        if (const auto it = cache.find(key); it != cache.end())
             return it->second;
     }
 
@@ -230,10 +262,10 @@ DirSize DirSizePool::compute(const std::shared_ptr<Task>& taskPtr)
     if (task.cancelled())
         return r;
     if (haveKey && r.ok) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (cache_->size() >= kCacheLimit)
-            cache_->clear();
-        (*cache_)[key] = r;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (cache.size() >= kCacheLimit)
+            cache.clear();
+        cache[key] = r;
     }
     return r;
 }
@@ -258,11 +290,11 @@ struct DirSizePool::Delivery {
     static void destroy(gpointer data) { delete static_cast<Delivery*>(data); }
 };
 
-void DirSizePool::post(const std::shared_ptr<Task>& task, const DirSize& size)
+void DirSizePool::Shared::post(const std::shared_ptr<Task>& task, const DirSize& size)
 {
     GSource* source = g_idle_source_new();
     g_source_set_priority(source, G_PRIORITY_DEFAULT);
-    g_source_set_callback(source, &Delivery::dispatch, new Delivery{this, alive_, task, size},
+    g_source_set_callback(source, &Delivery::dispatch, new Delivery{pool, alive, task, size},
                           &Delivery::destroy);
     g_source_attach(source, nullptr);
     g_source_unref(source);
