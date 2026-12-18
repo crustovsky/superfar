@@ -17,7 +17,12 @@ void sortByName(std::vector<Entry>& entries, bool ascending = true);
 
 class IdNames;
 
-enum class SortBy : quint8 { Name, Size, Modified, Items, Permissions, Owner };
+enum class SortBy : quint8 { Name, Size, Modified, Items, Permissions, Owner, Extension };
+
+// What follows the last dot of a file's name: "gz" of a.tar.gz. Empty for
+// a folder, for a name without a dot and for one that only starts with
+// one (.bashrc) or ends in one.
+QStringView extensionOf(const Entry& entry);
 
 // Directories first in either direction, ties by name. Size and
 // Modified read the entries; folders have no size or count of their
@@ -25,7 +30,8 @@ enum class SortBy : quint8 { Name, Size, Modified, Items, Permissions, Owner };
 // (a walked total, an item count), those without one sort after those
 // with one, by name. Files under Items keep name order. Permissions
 // goes by the permission bits as a number; Owner by user then group,
-// by name when names are given, else by id.
+// by name when names are given, else by id. Extension goes without
+// regard to case, files without one first; folders keep name order.
 void sortEntries(std::vector<Entry>& entries, SortBy by, bool ascending,
                  const QHash<QByteArray, quint64>& folderValues = {}, IdNames* names = nullptr);
 

@@ -71,7 +71,7 @@ thumbnail; nothing else changes.
 | **Tabs** | A tab owns its folder, sort, filter, marks, cursor and the trail of folders it showed, to go back and forward along. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10, Alt+Left, Alt+Right |
 | **Folder tree** | One tree that follows the active tab: the filesystem, the trash, your GTK bookmarks, mounts and the network. | Shift+Tab, Ctrl+F3 |
 | **Function key bar** | F1 to F10 with what they do, relabelled while Shift, Ctrl, Alt or Ctrl+Shift is held. The menu bar stays out of the way until F9, and a right click offers the same commands for what is under the pointer. | always on screen |
-| **Columns** | Size, Items, Modified, Permissions, Owner. Drag a header to reorder, right click it to choose; each pane keeps its own. Size, count and date are never cut short. | Ctrl+F8, the header |
+| **Columns** | Size, Items, Modified, Permissions, Owner, Ext. A click on a header sorts by it (by extension too, to group files by kind). Drag a header to reorder, right click it to choose; each pane keeps its own. Size, count and date are never cut short. | Ctrl+F8, the header |
 
 ### Working with files
 
@@ -212,8 +212,9 @@ the tab.
 
 ## Columns
 
-Name, Size, Items, Modified, Permissions and Owner; the last two are
-off until you switch them on. Ctrl+F8 lists a pane's columns: Space
+Name, Size, Items, Modified, Permissions, Owner and Ext (what follows
+the last dot of a name); the last three are off until you switch them
+on. Ctrl+F8 lists a pane's columns: Space
 shows or hides one, Shift+Up and Shift+Down move it, and Reset columns
 at the bottom goes back to the defaults. The header does the same with
 the mouse. Name stays first and stays shown; when a pane is too narrow
@@ -230,8 +231,9 @@ order=name,permissions,owner,modified
 hidden=size,items
 ```
 
-The names are `name`, `size`, `items`, `modified`, `permissions` and
-`owner`. Listing Permissions or Owner in `order=` switches it on.
+The names are `name`, `size`, `items`, `modified`, `permissions`,
+`owner` and `ext`. Listing Permissions, Owner or Ext in `order=`
+switches it on.
 
 ## Permissions and owner
 

@@ -88,6 +88,7 @@ private Q_SLOTS:
     void nameKeepsAFloor();
     void cutNamesSitOnTheirLine();
     void attributeCells();
+    void extensionColumn();
     void tabWalksTheRow();
     void ownerCompletion();
     void attributesEditor();
@@ -732,7 +733,7 @@ void TabTest::columnsHideAndMove()
     view->setColumnShown(SizeColumn, false);
     QCOMPARE(changed.size(), 1);
     QVERIFY(view->isColumnHidden(SizeColumn));
-    QCOMPARE(view->columnLayout().hiddenNames(), QStringList({"size", "items", "permissions", "owner"}));
+    QCOMPARE(view->columnLayout().hiddenNames(), QStringList({"size", "items", "permissions", "owner", "ext"}));
     QCOMPARE(h->sectionSize(NameColumn) + h->sectionSize(ModifiedColumn), view->viewport()->width());
     view->setColumnShown(SizeColumn, true);
     QCOMPARE(changed.size(), 2);
@@ -775,6 +776,45 @@ void TabTest::columnsHideAndMove()
     tab.setSort(core::SortBy::Modified, false);
     QCOMPARE(h->sortIndicatorSection(), int(ModifiedColumn));
     QCOMPARE(tab.sortBy(), core::SortBy::Modified);
+}
+
+void TabTest::extensionColumn()
+{
+    // Files grouped by kind (#224): the Ext column, off by default,
+    // shows what follows the last dot, and its header sorts by it.
+    using namespace columns;
+    write(root_ + "/z.c", "c");
+    write(root_ + "/archive.tar.GZ", "g");
+    write(root_ + "/README", "r");
+    Tab tab(services_);
+    tab.resize(900, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    ListView* view = tab.view();
+    view->applyColumns(Layout::from({}, {}), {});
+    QVERIFY(view->isColumnHidden(ExtColumn));
+    view->setColumnShown(ExtColumn, true);
+    QVERIFY(!view->isColumnHidden(ExtColumn));
+    QAbstractItemModel* m = view->model();
+    auto column = [&](int c) {
+        QStringList cells;
+        for (int row = 0; row < m->rowCount(); ++row)
+            cells << m->index(row, c).data().toString();
+        return cells;
+    };
+    QCOMPARE(column(NameColumn), QStringList({"sub", "a.txt", "archive.tar.GZ", "b.txt", "README", "z.c"}));
+    QCOMPARE(column(ExtColumn), QStringList({"", "txt", "GZ", "txt", "", "c"}));
+
+    view->header()->setSortIndicator(ExtColumn, Qt::AscendingOrder);  // what a click on the header does
+    QCOMPARE(tab.sortBy(), core::SortBy::Extension);
+    QCOMPARE(column(NameColumn), QStringList({"sub", "README", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
+    view->header()->setSortIndicator(ExtColumn, Qt::DescendingOrder);
+    QCOMPARE(column(NameColumn), QStringList({"sub", "b.txt", "a.txt", "archive.tar.GZ", "z.c", "README"}));
+    // And from the session, with the column hidden again.
+    tab.setSort(core::SortBy::Name, true);
+    view->setColumnShown(ExtColumn, false);
+    tab.setSort(core::SortBy::Extension, true);
+    QCOMPARE(column(NameColumn), QStringList({"sub", "README", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
 }
 
 void TabTest::attributeCells()

@@ -13,7 +13,7 @@
 
 namespace columns {
 
-enum Column { NameColumn, SizeColumn, ItemsColumn, ModifiedColumn, PermissionsColumn, OwnerColumn, ColumnCount };
+enum Column { NameColumn, SizeColumn, ItemsColumn, ModifiedColumn, PermissionsColumn, OwnerColumn, ExtColumn, ColumnCount };
 
 struct Spec {
     const char* name;

@@ -403,6 +403,8 @@ QVariant ListModel::data(const QModelIndex& index, int role) const
         case PermissionsColumn:
         case OwnerColumn:
             return attributeText(e, index.column(), false);
+        case ExtColumn:
+            return core::extensionOf(e).toString();
         default:
             return {};
         }
