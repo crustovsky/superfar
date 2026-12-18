@@ -193,6 +193,16 @@ void AppsTest::terminalInAFolder()
     // Nowhere on disk to stand: said, and nothing is started.
     QVERIFY(!core::openTerminal(core::Location::fromUri(QStringLiteral("trash:///")), &error));
     QCOMPARE(error, QStringLiteral("trash:/// has no local path to open a terminal in"));
+    // A command typed for such a folder is not run in ours instead
+    // (#151); for an administrator tab it runs in the folder it names.
+    error.clear();
+    QVERIFY(!core::runInTerminal(core::Location::fromUri(QStringLiteral("trash:///")), QStringLiteral("rm *.bak"), false, &error));
+    QCOMPARE(error, QStringLiteral("trash:/// has no local path to run a command in"));
+    QTest::qWait(200);
+    QVERIFY(terminalCall().isEmpty());
+    QVERIFY2(core::runInTerminal(core::admin::of(loc(files_)), QStringLiteral("true"), false, &error), qPrintable(error));
+    QTRY_COMPARE(terminalCall(), QStringList({files_, "-e", "sh", "-c", "true"}));
+    QFile::remove(out_);
     qputenv("TERMINAL", "");
     QVERIFY(!core::openTerminal(loc(files_), &error));
     QCOMPARE(error, QStringLiteral("No terminal found; set $TERMINAL"));

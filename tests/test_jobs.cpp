@@ -28,6 +28,8 @@
 #include <QTest>
 
 #include <fcntl.h>
+#include <sys/resource.h>
+#include <csignal>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -125,6 +127,11 @@ private Q_SLOTS:
     void extractEncrypted();
     void extractEncrypted_data();
     void wrongPasswordTheZipTakes();
+    void extractLiteralNames();
+    void packSkipPauseAndFailure();
+    void deleteForAllStillReports();
+    void sameFileByAnotherPath();
+    void stoppedCopyLeavesNothing();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
     void undoOfAnAbortedJob();
@@ -1520,6 +1527,281 @@ void JobsTest::wrongPasswordTheZipTakes()
     QCOMPARE(damaged.log().size(), 1u);
     QVERIFY2(damaged.log().front().path.endsWith(QStringLiteral("/t.zip/x.txt")), qPrintable(damaged.log().front().path));
     QVERIFY(!QFile::exists(tmp.path() + "/again/x.txt"));  // no rubbish placed
+}
+
+void JobsTest::sameFileByAnotherPath()
+{
+    // link -> a: the two paths differ as text and are one place (#148).
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/a/sub"));
+    write(tmp.path() + "/a/f", "content");
+    QVERIFY(QFile::link(tmp.path() + "/a", tmp.path() + "/link"));
+    const auto run = [&](const QString& source, const QString& into, bool move) {
+        core::TransferJob job({loc(source)}, loc(into), move);
+        job.setConflictPolicy(core::ConflictAction::Overwrite);
+        connect(&job, &core::Job::failure, &job, [&job] { job.answerError(core::ErrorAction::Skip, false); });
+        runJob(job);
+        QStringList messages;
+        for (const core::LogEntry& e : job.log())
+            messages << e.message;
+        return messages;
+    };
+    // A file onto itself: Overwrite used to put it in the trash first,
+    // and then had nothing to copy.
+    for (const bool move : {false, true}) {
+        QCOMPARE(run(tmp.path() + "/a/f", tmp.path() + "/link", move), QStringList{"source and target are the same"});
+        QCOMPARE(read(tmp.path() + "/a/f"), QByteArray("content"));
+    }
+    // And a hard link of it, as cp says too.
+    QVERIFY(QDir().mkpath(tmp.path() + "/b"));
+    QCOMPARE(::link(QFile::encodeName(tmp.path() + "/a/f").constData(), QFile::encodeName(tmp.path() + "/b/f").constData()), 0);
+    QCOMPARE(run(tmp.path() + "/a/f", tmp.path() + "/b", false), QStringList{"source and target are the same"});
+    QCOMPARE(read(tmp.path() + "/b/f"), QByteArray("content"));
+    // A folder onto itself, and into itself by the other road.
+    QCOMPARE(run(tmp.path() + "/a/sub", tmp.path() + "/link", false), QStringList{"source and target are the same"});
+    QCOMPARE(run(tmp.path() + "/a", tmp.path() + "/link/sub", false), QStringList{"cannot copy a folder into itself"});
+    QCOMPARE(run(tmp.path() + "/a", tmp.path() + "/link", true), QStringList{"cannot copy a folder into itself"});
+    QVERIFY(QDir(tmp.path() + "/a/sub").isEmpty());
+    // A link to a folder is copied as a link: next to its target is fine.
+    QCOMPARE(run(tmp.path() + "/link", tmp.path() + "/a/sub", false), QStringList{});
+    QVERIFY(QFileInfo(tmp.path() + "/a/sub/link").isSymLink());
+}
+
+void JobsTest::deleteForAllStillReports()
+{
+    // "Delete permanently, for all" answers "no trash here" for the rest
+    // of the job; a delete that then fails is still asked about and
+    // logged (#147). It used to count as done, with an empty log.
+    if (::geteuid() == 0)
+        QSKIP("root is never denied");
+    QTemporaryDir other(QStringLiteral("/dev/shm/superfar-test-XXXXXX"));
+    if (!other.isValid())
+        QSKIP("needs /dev/shm");
+    write(other.path() + "/plain", "p");
+    QVERIFY(QDir().mkpath(other.path() + "/locked"));
+    write(other.path() + "/locked/f", "f");
+    QVERIFY(QFile::setPermissions(other.path() + "/locked", QFile::ReadOwner | QFile::ExeOwner));
+    const auto unlock = qScopeGuard([&] {
+        QFile::setPermissions(other.path() + "/locked", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    });
+    core::RemoveJob job({loc(other.path() + "/plain"), loc(other.path() + "/locked")}, false);
+    int offered = 0, others = 0;
+    connect(&job, &core::Job::failure, &job, [&](const core::Failure& f) {
+        if (f.offerDelete) {
+            ++offered;
+            job.answerError(core::ErrorAction::DeletePermanently, true);
+        } else {
+            ++others;
+            job.answerError(core::ErrorAction::Skip, false);
+        }
+    });
+    runJob(job);
+    if (offered == 0)
+        QSKIP("there is a trash on /dev/shm here");
+    QCOMPARE(offered, 1);  // for all
+    QVERIFY(!QFile::exists(other.path() + "/plain"));
+    QVERIFY(QFile::exists(other.path() + "/locked/f"));
+    QCOMPARE(others, 2);  // the file, then the folder it is still in
+    QCOMPARE(job.log().size(), 2u);
+    for (const core::LogEntry& e : job.log())
+        QCOMPARE(e.kind, core::LogEntry::Kind::Failed);
+    QVERIFY(job.log().front().path.endsWith(QStringLiteral("/locked/f")));
+}
+
+void JobsTest::packSkipPauseAndFailure()
+{
+    // One archive has nothing to skip, a paused pack stops packing, and
+    // a pack that failed leaves no archive that looks whole (#145).
+    QTemporaryDir tmp;
+    const QString root = tmp.path() + "/src";
+    QVERIFY(QDir().mkpath(root));
+    QVERIFY(QDir().mkpath(tmp.path() + "/out"));
+    write(root + "/a.txt", "aaa");
+    {
+        // A member that cannot be packed: what bsdtar made of the rest
+        // is not the archive that was asked for.
+        const QString tar = tmp.path() + "/out/part.tar";
+        core::PackJob job(loc(root), {"a.txt", "gone.txt"}, loc(tar), {});
+        runJob(job);
+        if (!job.log().empty() && job.log().front().message.contains(QLatin1String("not installed")))
+            QSKIP("bsdtar not available");
+        QCOMPARE(job.log().size(), 1u);
+        QCOMPARE(job.log().front().kind, core::LogEntry::Kind::Failed);
+        QVERIFY2(job.log().front().message.contains(QLatin1String("gone.txt")), qPrintable(job.log().front().message));
+        QVERIFY(!QFile::exists(tar));
+        QVERIFY(job.undoItems().empty());
+    }
+
+    // Stand-ins from here on, called as bsdtar -a -cvf <archive> ...
+    QVERIFY(QDir().mkpath(tmp.path() + "/bin"));
+    const QByteArray path = qgetenv("PATH");
+    qputenv("PATH", QFile::encodeName(tmp.path() + "/bin") + ':' + path);
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    const auto standIn = [&](const QByteArray& script) {
+        QFile::remove(tmp.path() + "/bin/bsdtar");
+        write(tmp.path() + "/bin/bsdtar", "#!/bin/sh\n" + script);
+        return QFile::setPermissions(tmp.path() + "/bin/bsdtar", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    };
+    {
+        // Two members, then more lines than a pipe holds. Skip between
+        // them used to end the reading: the tool blocked on its output
+        // and the job waited for it for ever.
+        QVERIFY(standIn("echo 'a one' >&2\nsleep 0.1\necho 'a two' >&2\nsleep 0.3\n"
+                        "yes 'a filler' | head -n 40000 >&2\n: > \"$3\"\n"));
+        const QString tar = tmp.path() + "/out/many.tar";
+        core::PackJob job(loc(root), {"a.txt"}, loc(tar), {});
+        QVERIFY(!job.canSkip());
+        bool skipped = false;
+        connect(&job, &core::Job::progress, &job, [&](const core::JobProgress& p) {
+            if (!skipped && p.itemsDone > 0) {
+                skipped = true;
+                job.skip();
+            }
+        });
+        QSignalSpy done(&job, &core::Job::finished);
+        job.start();
+        QVERIFY(done.wait(20000));
+        QVERIFY(skipped);
+        QVERIFY2(job.log().empty(), job.log().empty() ? "" : qPrintable(job.log().front().message));
+        QVERIFY(QFile::exists(tar));
+    }
+    {
+        // Writes its archive at once: paused before it starts, it must
+        // not get that far.
+        QVERIFY(standIn(": > \"$3\"\necho 'a a.txt' >&2\n"));
+        const QString tar = tmp.path() + "/out/paused.tar";
+        core::PackJob job(loc(root), {"a.txt"}, loc(tar), {});
+        connect(&job, &core::Job::progress, &job, [&](const core::JobProgress& p) {
+            if (p.phase == core::JobProgress::Phase::Scanning)
+                job.setPaused(true);
+        }, Qt::DirectConnection);  // in the worker, before it starts the tool
+        QSignalSpy done(&job, &core::Job::finished);
+        job.start();
+        QTest::qWait(600);
+        QVERIFY(job.paused());
+        QVERIFY(done.isEmpty());
+        QVERIFY(!QFile::exists(tar));
+        job.setPaused(false);
+        QVERIFY(done.wait(5000));
+        QVERIFY(job.log().empty());
+        QVERIFY(QFile::exists(tar));
+    }
+    {
+        // Abort takes the tool and its archive away.
+        QVERIFY(standIn(": > \"$3\"\necho 'a one' >&2\nsleep 0.1\necho 'a two' >&2\nsleep 30\n"));
+        const QString tar = tmp.path() + "/out/aborted.tar";
+        core::PackJob job(loc(root), {"a.txt"}, loc(tar), {});
+        connect(&job, &core::Job::progress, &job, [&](const core::JobProgress& p) {
+            if (p.itemsDone > 0)
+                job.abort();
+        });
+        QSignalSpy done(&job, &core::Job::finished);
+        job.start();
+        QVERIFY(done.wait(5000));
+        QVERIFY(job.aborted());
+        QVERIFY(!QFile::exists(tar));
+    }
+}
+
+void JobsTest::stoppedCopyLeavesNothing()
+{
+    // A copy that stops in the middle of a file left the part it had
+    // written under the file's name (#144). A limit on file size makes
+    // the write fail partway, every time; Skip, Abort and Retry all find
+    // the place clean, and a file that was there before is not touched.
+    QTemporaryDir tmp;
+    write(tmp.path() + "/big.bin", QByteArray(4 << 20, 'x'));
+    write(tmp.path() + "/small.txt", "s");
+    const QString out = tmp.path() + "/out";
+    QVERIFY(QDir().mkpath(out));
+    struct rlimit before {};
+    QCOMPARE(::getrlimit(RLIMIT_FSIZE, &before), 0);
+    const auto limit = [&](bool on) {
+        struct rlimit now = before;
+        if (on)
+            now.rlim_cur = 1 << 20;
+        ::setrlimit(RLIMIT_FSIZE, &now);
+    };
+    const auto oldHandler = ::signal(SIGXFSZ, SIG_IGN);
+    const auto restore = qScopeGuard([&] {
+        limit(false);
+        ::signal(SIGXFSZ, oldHandler);
+    });
+
+    enum class Answer { Skip, Abort, Retry };
+    for (const Answer answer : {Answer::Skip, Answer::Abort, Answer::Retry}) {
+        for (const bool move : {false, true}) {
+            limit(true);
+            core::TransferJob job({loc(tmp.path() + "/big.bin"), loc(tmp.path() + "/small.txt")}, loc(out), move);
+            int asked = 0;
+            qint64 partial = -1;
+            QSignalSpy conflicts(&job, &core::Job::conflict);
+            connect(&job, &core::Job::failure, &job, [&](const core::Failure&) {
+                if (++asked == 1)
+                    partial = QFileInfo(out + "/big.bin").size();
+                if (answer == Answer::Retry && asked == 1) {
+                    limit(false);  // whatever was in the way is gone
+                    job.answerError(core::ErrorAction::Retry, false);
+                } else {
+                    job.answerError(answer == Answer::Abort ? core::ErrorAction::Abort : core::ErrorAction::Skip, false);
+                }
+            });
+            runJob(job);
+            limit(false);
+            if (asked == 0 && !move)
+                QSKIP("this filesystem copies without writing (a reflink): nothing to stop");
+            QVERIFY(asked <= 1);
+            QVERIFY(conflicts.isEmpty());  // not against its own leftover
+            if (asked == 0) {
+                // A move within one filesystem is a rename: nothing is written.
+                QCOMPARE(QFileInfo(out + "/big.bin").size(), qint64(4) << 20);
+            } else if (answer == Answer::Retry) {
+                QCOMPARE(QFileInfo(out + "/big.bin").size(), qint64(4) << 20);
+                QVERIFY(job.log().empty());
+            } else {
+                QVERIFY2(!QFile::exists(out + "/big.bin"), qPrintable(QString::number(partial)));
+            }
+            // Back to the start for the next round.
+            for (const char* name : {"/big.bin", "/small.txt"}) {
+                if (!QFile::exists(tmp.path() + name))
+                    QVERIFY(QFile::rename(out + name, tmp.path() + name));
+                QFile::remove(out + name);
+            }
+        }
+    }
+    // Refused because something is there: that something stays.
+    write(out + "/small.txt", "mine");
+    core::TransferJob refused({loc(tmp.path() + "/small.txt")}, loc(out), false);
+    refused.setConflictPolicy(core::ConflictAction::Skip);
+    runJob(refused);
+    QCOMPARE(read(out + "/small.txt"), QByteArray("mine"));
+}
+
+void JobsTest::extractLiteralNames()
+{
+    // bsdtar reads member names as patterns; a marked member is a name
+    // (#143): the one with brackets is not its neighbour without them.
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/src/d[1]"));
+    write(tmp.path() + "/src/file[1].txt", "brackets");
+    write(tmp.path() + "/src/file1.txt", "plain");
+    write(tmp.path() + "/src/a*b", "star");
+    write(tmp.path() + "/src/aXb", "x");
+    write(tmp.path() + "/src/what?", "mark");
+    write(tmp.path() + "/src/back\\slash", "bs");
+    write(tmp.path() + "/src/d[1]/in", "inside");
+    const QString tar = tmp.path() + "/t.tar";
+    if (QProcess::execute("bsdtar", {"-cf", tar, "-C", tmp.path(), "src"}) != 0)
+        QSKIP("needs bsdtar");
+    const QString out = tmp.path() + "/out";
+    QVERIFY(QDir().mkpath(out));
+    core::ExtractJob job(loc(tar), {"src/file[1].txt", "src/a*b", "src/what?", "src/back\\slash", "src/d[1]"}, loc(out), 1);
+    runJob(job);
+    QVERIFY2(job.log().empty(), qPrintable(job.log().empty() ? QString() : job.log().front().path + job.log().front().message));
+    QCOMPARE(QDir(out).entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name),
+             QStringList({"a*b", "back\\slash", "d[1]", "file[1].txt", "what?"}));
+    QCOMPARE(read(out + "/file[1].txt"), QByteArray("brackets"));
+    QCOMPARE(read(out + "/d[1]/in"), QByteArray("inside"));
 }
 
 void JobsTest::extractMergesAndKeepsModes()

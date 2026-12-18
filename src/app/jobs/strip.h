@@ -9,6 +9,7 @@
 #include "core/jobs/queue.h"
 #include "jobs/panel.h"
 
+#include <functional>
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QWidget>
@@ -83,6 +84,10 @@ class JobStrip : public QWidget {
 public:
     explicit JobStrip(QWidget* parent = nullptr);
 
+    // Where the keys go when a bar closes and the widget that had them
+    // before is gone or was never known: the active tab's list.
+    void setHome(std::function<QWidget*()> home) { home_ = std::move(home); }
+
     // Takes ownership of the job and starts it, or with queued puts it
     // behind the jobs already there.
     void addJob(core::Job* job, bool queued = false);
@@ -112,13 +117,22 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
-    void showBar(QWidget* bar, QWidget* under = nullptr);
+    // Asked: the user opened it and it takes the keys. Unasked: it came
+    // on its own (a job's question, a log, a password) and takes them
+    // only from a list; while something is typed in or another bar is
+    // being answered it is shown and waits its turn.
+    enum class Arrival { Asked, Unasked };
+    void showBar(QWidget* bar, Arrival arrival, QWidget* under = nullptr);
     void removeBar(QWidget* bar);
+    void offerFocus();
+    bool engaged(const QWidget* focus) const;
     void updateVisibility();
 
     QVBoxLayout* layout_;
     core::JobQueue* queue_;
     QPointer<QWidget> returnFocus_;
+    std::function<QWidget*()> home_;
+    std::vector<QPointer<QWidget>> waiting_;  // unasked bars that have not had the keys yet
     int rows_ = 0;
     int bars_ = 0;
 };

@@ -16,6 +16,8 @@ void emptyTree(GFile* dir);
 void removeTree(GFile* dir);
 bool exists(const QByteArray& path);
 
+QByteArray literalPattern(const QByteArray& member);
+
 struct Unpack {
     Unpack(ExtractJob& j, JobProgress& progress, const Location& staging, bool sevenZip);
     ~Unpack();

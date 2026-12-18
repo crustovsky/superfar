@@ -392,13 +392,15 @@ ConflictBar::ConflictBar(const core::Conflict& c, QWidget* parent)
         connect(b, &QPushButton::clicked, this, [this, all, action] { Q_EMIT answered(action, all->isChecked()); });
         return b;
     };
-    auto* first = add(tr("&Overwrite"), core::ConflictAction::Overwrite);
+    auto* overwrite = add(tr("&Overwrite"), core::ConflictAction::Overwrite);
     add(tr("Overwrite if &newer"), core::ConflictAction::OverwriteIfNewer);
     add(tr("&Rename"), core::ConflictAction::Rename);
-    add(tr("&Skip"), core::ConflictAction::Skip);
+    auto* skip = add(tr("&Skip"), core::ConflictAction::Skip);
     row->addWidget(all);
     layout->addLayout(row);
-    setFocusProxy(first);
+    // The answer under Enter and Space is never one that loses something:
+    // Overwrite where the trash keeps what is replaced, Skip where not.
+    setFocusProxy(c.cannotUndo ? skip : overwrite);
 }
 
 void ConflictBar::keyPressEvent(QKeyEvent* event)
@@ -429,9 +431,13 @@ ErrorBar::ErrorBar(const QString& verb, const core::Failure& f, QWidget* parent)
         return b;
     };
     auto* first = add(tr("&Retry"), core::ErrorAction::Retry);
-    add(tr("&Skip"), core::ErrorAction::Skip);
-    if (f.offerDelete)
-        first = add(tr("Delete &permanently (cannot be undone)"), core::ErrorAction::DeletePermanently);
+    auto* skip = add(tr("&Skip"), core::ErrorAction::Skip);
+    if (f.offerDelete) {
+        // Retry would fail the same way, and the delete is for good:
+        // that one is chosen, never met under Enter.
+        first = skip;
+        add(tr("Delete &permanently (cannot be undone)"), core::ErrorAction::DeletePermanently);
+    }
     if (f.offerAdmin)
         add(tr("As a&dministrator"), core::ErrorAction::AsAdmin);
     add(tr("A&bort"), core::ErrorAction::Abort);

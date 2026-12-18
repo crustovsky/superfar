@@ -63,6 +63,7 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
     , sessionTimer_(new QTimer(this))
 {
     services_.jobs = strip_->queue();
+    strip_->setHome([this]() -> QWidget* { return active_ ? active_->activeTab() : nullptr; });
     setWindowTitle(QStringLiteral("superfar"));
     resize(config->windowSize().isValid() ? config->windowSize() : QSize(1100, 700));
 
@@ -217,8 +218,14 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
                 for (QMenu* open : menuBar()->findChildren<QMenu*>())
                     if (open->isVisible())
                         return;
+                // The keys go back to the list unless what was chosen
+                // took them: its prompt, panel or editor is open by now.
+                const QWidget* focus = focusWidget();
+                const bool taken = focus && focus != menuBar() && !menuBar()->isAncestorOf(focus)
+                    && focus->isVisible() && !active_->activeTab()->isAncestorOf(focus);
                 menuBar()->hide();
-                active_->activeTab()->setFocus();
+                if (!taken)
+                    active_->activeTab()->setFocus();
             });
         });
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
@@ -488,7 +495,8 @@ void MainWindow::execute(keymap::Command command)
         places_->toggleBookmark(active_->activeTab()->location());
         return;
     case Command::Sync:
-        active_->openSync(otherPane()->activeTab()->location());
+        // Left is the left pane, whichever of the two the panel covers.
+        active_->openSync(left_->activeTab()->location(), right_->activeTab()->location());
         return;
     case Command::Pack:
         active_->openPack(otherPane()->activeTab()->location());
@@ -558,8 +566,14 @@ void MainWindow::placePreview()
 
 void MainWindow::runCommand(const QString& command)
 {
+    // As for a terminal: inside an archive the location is a file.
+    const Tab* tab = active_->activeTab();
     QString error;
-    if (!core::runInTerminal(active_->activeTab()->location(), command, true, &error))
+    if (tab->isArchive())
+        error = tr("No command inside an archive: there is no folder on disk");
+    else
+        core::runInTerminal(tab->location(), command, true, &error);
+    if (!error.isEmpty())
         active_->showMessage(error);
 }
 

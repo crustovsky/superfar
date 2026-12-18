@@ -3,6 +3,9 @@
 // unnoticed before: the tree's keys and drops reaching the window, the
 // tab strip's and the tree's right-click menus, the column list driven
 // from the keyboard, the function bar's layers.
+#include "core/jobs/transfer.h"
+#include "packpanel.h"
+#include "syncpanel.h"
 #include "attributesedit.h"
 #include "config.h"
 #include "funcbar.h"
@@ -24,6 +27,9 @@
 #include "videoplay.h"
 #include "viewer.h"
 
+#include <utime.h>
+#include <QComboBox>
+#include <QTreeWidget>
 #include <QApplication>
 #include <QCheckBox>
 #include <QContextMenuEvent>
@@ -32,6 +38,7 @@
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenuBar>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -69,6 +76,12 @@ QStringList viewerCall()
     QFile f(g_env + "/viewer-call");
     return f.open(QIODevice::ReadOnly)
         ? QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList();
+}
+
+QByteArray read(const QString& path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 
 void write(const QString& path, const QByteArray& content)
@@ -140,6 +153,11 @@ private Q_SLOTS:
     void extractAsksLikeACopy();
     void extractWholeArchives();
     void abortAtAQuestion();
+    void syncPanel();
+    void packPanelEnterPacksOnce();
+    void aQuestionWaitsItsTurn();
+    void promptFromTheMenuKeepsTheKeys();
+    void focusComesBackToTheList();
     void archivePasswords();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
@@ -1045,6 +1063,210 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::promptFromTheMenuKeepsTheKeys()
+{
+    // F9, New folder: the menu, as it hid, gave the keys to the list
+    // after the prompt had opened, and the name went to the filter (#150).
+    window_->execute(Command::Menu);
+    QMenu* menu = nullptr;
+    QAction* action = nullptr;
+    for (QMenu* m : window_->menuBar()->findChildren<QMenu*>())
+        for (QAction* a : m->actions())
+            if (a->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("New folder"))) {
+                menu = m;
+                action = a;
+            }
+    QVERIFY(menu && action);
+    if (!menu->isVisible()) {
+        for (QMenu* m : window_->menuBar()->findChildren<QMenu*>())
+            m->hide();
+        menu->popup(window_->mapToGlobal(QPoint(10, 10)));
+    }
+    QTRY_VERIFY(menu->isVisible());
+    menu->setActiveAction(action);
+    QTest::keyClick(menu, Qt::Key_Return);
+    QTRY_VERIFY(promptEdit());
+    QTRY_VERIFY(!window_->menuBar()->isVisible());
+    QTest::qWait(50);
+    QCOMPARE(window_->focusWidget(), promptEdit());
+    window_->activateWindow();  // offscreen leaves the closed menu as the active window
+    QTRY_VERIFY(promptEdit()->hasFocus());
+    QTest::keyClicks(QApplication::focusWidget(), QStringLiteral("via menu"));
+    QCOMPARE(promptEdit()->text(), QStringLiteral("via menu"));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QDir(a_ + "/via menu").exists());
+    // Esc out of the menu still lands in the list.
+    window_->execute(Command::Menu);
+    QMenu* open = nullptr;
+    for (QMenu* m : window_->menuBar()->findChildren<QMenu*>())
+        if (m->isVisible())
+            open = m;
+    QVERIFY(open);
+    QTest::keyClick(open, Qt::Key_Escape);
+    QTRY_VERIFY(!window_->menuBar()->isVisible());
+    QTRY_COMPARE(window_->focusWidget(), left()->activeTab()->view());
+    window_->activateWindow();
+    QTRY_VERIFY(left()->activeTab()->view()->hasFocus());
+}
+
+void WindowTest::aQuestionWaitsItsTurn()
+{
+    // A job's question that arrives while a prompt is typed in took the
+    // keys: the next Space answered it (#149). It waits now, and has
+    // them when the prompt is done.
+    write(b_ + "/one.txt", "old one");
+    write(b_ + "/two.txt", "old two");
+    Tab* tab = left()->activeTab();
+    window_->execute(Command::MarkAll);
+    window_->execute(Command::Copy);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    auto* first = window_->findChild<ConflictBar*>();
+    QVERIFY(first->isAncestorOf(QApplication::focusWidget()));  // from the list it takes them
+    QCOMPARE(qobject_cast<QPushButton*>(QApplication::focusWidget())->text(), QStringLiteral("&Overwrite"));
+
+    window_->execute(Command::Mkdir);
+    QTRY_VERIFY(promptEdit());
+    QTRY_VERIFY(promptEdit()->hasFocus());
+    QTest::keyClicks(promptEdit(), QStringLiteral("my"));
+    // The first question is answered with the mouse; the second arrives.
+    buttonOf<QPushButton>(first, QStringLiteral("&Skip"))->click();
+    const auto second = [&]() -> ConflictBar* {
+        for (ConflictBar* bar : window_->findChildren<ConflictBar*>())
+            if (bar != first && bar->isVisible())
+                return bar;
+        return nullptr;
+    };
+    QTRY_VERIFY(second());
+    QTest::qWait(50);  // time for it to take the keys, if it would
+    QVERIFY(promptEdit()->hasFocus());
+    QTest::keyClicks(QApplication::focusWidget(), QStringLiteral(" folder"));
+    QCOMPARE(promptEdit()->text(), QStringLiteral("my folder"));
+    QCOMPARE(read(b_ + "/two.txt"), QByteArray("old two"));
+    // The prompt is done: now it is the question's turn.
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QDir(a_ + "/my folder").exists());
+    QTRY_VERIFY(second() && second()->isAncestorOf(QApplication::focusWidget()));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);  // skip
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QCOMPARE(read(b_ + "/two.txt"), QByteArray("old two"));
+    if (auto* log = window_->findChild<LogBar*>())
+        QTest::keyClick(log, Qt::Key_Escape);
+    QTRY_VERIFY(tab->view()->hasFocus());
+
+    // The answer under Enter is never the one that loses something.
+    core::Conflict c;
+    c.name = QStringLiteral("x");
+    c.targetPath = QStringLiteral("/somewhere/x");
+    QCOMPARE(qobject_cast<QPushButton*>(ConflictBar(c).focusProxy())->text(), QStringLiteral("&Overwrite"));
+    c.cannotUndo = true;
+    QCOMPARE(qobject_cast<QPushButton*>(ConflictBar(c).focusProxy())->text(), QStringLiteral("&Skip"));
+    core::Failure f;
+    QCOMPARE(qobject_cast<QPushButton*>(ErrorBar(QStringLiteral("trash"), f).focusProxy())->text(), QStringLiteral("&Retry"));
+    f.offerDelete = true;
+    QCOMPARE(qobject_cast<QPushButton*>(ErrorBar(QStringLiteral("trash"), f).focusProxy())->text(), QStringLiteral("&Skip"));
+}
+
+void WindowTest::focusComesBackToTheList()
+{
+    // A question that came while another program was in front: once it
+    // is answered the keys are in the active list, not somewhere along
+    // the focus chain (#149).
+    write(b_ + "/one.txt", "old one");
+    Tab* tab = left()->activeTab();
+    tab->view()->setCurrentIndex(tab->view()->model()->index(static_cast<int>(tab->entryNames().indexOf("one.txt")), 0));
+    QWidget elsewhere;
+    elsewhere.show();
+    elsewhere.activateWindow();
+    QTRY_VERIFY(!window_->isActiveWindow());
+    QCOMPARE(QApplication::focusWidget(), nullptr);
+    Q_EMIT left()->runJobs({new core::TransferJob({core::Location::fromPath(QFile::encodeName(a_ + "/one.txt"))},
+                                                  core::Location::fromPath(QFile::encodeName(b_)), false)});
+    QTRY_VERIFY(window_->findChild<ConflictBar*>());
+    buttonOf<QPushButton>(window_->findChild<ConflictBar*>(), QStringLiteral("&Skip"))->click();
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    if (auto* log = window_->findChild<LogBar*>())
+        buttonOf<QPushButton>(log, QStringLiteral("&Close"))->click();
+    QTest::qWait(50);
+    elsewhere.hide();
+    window_->activateWindow();
+    QTRY_VERIFY(window_->isActiveWindow());
+    QTRY_COMPARE(QApplication::focusWidget(), tab->view());
+}
+
+void WindowTest::packPanelEnterPacksOnce()
+{
+    // Enter in the name field reached the panel twice: two jobs writing
+    // one archive (#146).
+    window_->execute(Command::Pack);
+    auto* panel = left()->findChild<PackPanel*>();
+    QVERIFY(panel && panel->isVisible());
+    QSignalSpy accepted(panel, &PackPanel::accepted);
+    QVERIFY(qobject_cast<QLineEdit*>(QApplication::focusWidget()));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+    QCOMPARE(accepted.count(), 1);
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QTRY_VERIFY(!panel->isVisible());
+    const QStringList made = QDir(b_).entryList({QStringLiteral("*.zip"), QStringLiteral("*.tar.*"), QStringLiteral("*.7z")});
+    QCOMPARE(made.size(), 1);
+    QVERIFY(QFile::remove(b_ + '/' + made.first()));
+    // From a combo box as well.
+    window_->execute(Command::Pack);
+    QVERIFY(panel->isVisible());
+    accepted.clear();
+    auto* combo = panel->findChild<QComboBox*>();
+    combo->setFocus();
+    QTest::keyClick(combo, Qt::Key_Return);
+    QCOMPARE(accepted.count(), 1);
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+}
+
+void WindowTest::syncPanel()
+{
+    // Left is the left pane from either side (#141).
+    for (int round = 0; round < 2; ++round) {
+        window_->execute(Command::Sync);
+        auto* panel = (round == 0 ? left() : right())->findChild<SyncPanel*>();
+        QVERIFY(panel && panel->isVisible());
+        QCOMPARE(panel->left().displayPath(), a_);
+        QCOMPARE(panel->right().displayPath(), b_);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible());
+        window_->execute(Command::SwitchPane);
+    }
+
+    // A copy that would put an older file over a newer one says so
+    // first; the same button again does it (#142).
+    write(a_ + "/both.txt", "old");
+    write(b_ + "/both.txt", "newer");
+    const QByteArray older = QFile::encodeName(a_ + "/both.txt");
+    struct utimbuf then = {1000000000, 1000000000};
+    QCOMPARE(::utime(older.constData(), &then), 0);
+    window_->execute(Command::Sync);
+    auto* panel = left()->findChild<SyncPanel*>();  // each pane has its own
+    QVERIFY(panel && panel->isVisible());
+    auto* table = panel->findChild<QTreeWidget*>();
+    QTRY_VERIFY(table->topLevelItemCount() >= 3);  // both.txt, and what is on one side only
+    auto* toRight = buttonOf<QPushButton>(panel, QStringLiteral("Copy to &right"));
+    toRight->click();
+    QVERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QVERIFY(shows(panel, QStringLiteral("would be replaced")));
+    QCOMPARE(read(b_ + "/both.txt"), QByteArray("newer"));
+    toRight->click();
+    QTRY_COMPARE(read(b_ + "/both.txt"), QByteArray("old"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    // The other way nothing is at risk: the newer one goes over at once.
+    write(b_ + "/both.txt", "newest");
+    panel->compare();
+    QTRY_VERIFY(table->topLevelItemCount() >= 1);
+    QTRY_VERIFY(shows(panel, QStringLiteral("differ")));
+    buttonOf<QPushButton>(panel, QStringLiteral("Copy to &left"))->click();
+    QTRY_COMPARE(read(a_ + "/both.txt"), QByteArray("newest"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QTest::keyClick(panel, Qt::Key_Escape);
 }
 
 void WindowTest::abortAtAQuestion()

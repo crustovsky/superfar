@@ -48,6 +48,21 @@ Unpack::~Unpack()
             ::close(fd);
 }
 
+// bsdtar takes what it is to extract for patterns: `file[1].txt` would
+// match file1.txt and not itself, `a*b` every aXb as well. A backslash
+// makes each of those characters stand for itself.
+QByteArray literalPattern(const QByteArray& member)
+{
+    QByteArray out;
+    out.reserve(member.size() + 4);
+    for (const char c : member) {
+        if (c == '\\' || c == '[' || c == ']' || c == '*' || c == '?')
+            out += '\\';
+        out += c;
+    }
+    return out;
+}
+
 bool Unpack::spawn()
 {
     const sevenzip::Args args = [&] {
@@ -57,7 +72,8 @@ bool Unpack::spawn()
         if (job.strip_ > 0)
             tar.push_back("--strip-components=" + QByteArray::number(job.strip_));
         tar.push_back("--");
-        tar.insert(tar.end(), job.members_.begin(), job.members_.end());
+        for (const QByteArray& m : job.members_)
+            tar.push_back(literalPattern(m));
         return sevenzip::Args(std::move(tar));
     }();
 

@@ -23,20 +23,25 @@ struct Side {
     QString display;
 };
 
-QByteArray sha256(GFile* file, GCancellable* cancel)
+// Empty with *why set when the file could not be read to its end.
+QByteArray sha256(GFile* file, GCancellable* cancel, QString* why)
 {
     GError* error = nullptr;
     GPtr<GFileInputStream> in(g_file_read(file, cancel, &error));
     if (!in) {
-        if (error)
-            g_error_free(error);
+        *why = errorMessage(GErrorPtr(error).get());
         return {};
     }
     GChecksum* sum = g_checksum_new(G_CHECKSUM_SHA256);
     std::vector<guchar> buf(256 * 1024);
     for (;;) {
-        const gssize n = g_input_stream_read(G_INPUT_STREAM(in.get()), buf.data(), buf.size(), cancel, nullptr);
-        if (n <= 0)
+        const gssize n = g_input_stream_read(G_INPUT_STREAM(in.get()), buf.data(), buf.size(), cancel, &error);
+        if (n < 0) {
+            *why = errorMessage(GErrorPtr(error).get());
+            g_checksum_free(sum);
+            return {};
+        }
+        if (n == 0)
             break;
         g_checksum_update(sum, buf.data(), n);
     }
@@ -71,16 +76,26 @@ struct Comparer::Run {
     }
 
     // One folder level: the children of a relative path on one side.
-    std::map<QByteArray, Side> list(GFile* dir)
+    // *why is set when the folder could not be read to its end: what
+    // came so far is then worth nothing, least of all as "the rest is
+    // missing on this side".
+    std::map<QByteArray, Side> list(GFile* dir, QString* why)
     {
         std::map<QByteArray, Side> out;
+        GError* error = nullptr;
         GPtr<GFileEnumerator> en(g_file_enumerate_children(dir, kAttributes, G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
-                                                           cancellable.get(), nullptr));
-        if (!en)
+                                                           cancellable.get(), &error));
+        if (!en) {
+            *why = errorMessage(GErrorPtr(error).get());
             return out;
+        }
         for (;;) {
             GFileInfo* info = nullptr;
-            if (!g_file_enumerator_iterate(en.get(), &info, nullptr, cancellable.get(), nullptr) || !info)
+            if (!g_file_enumerator_iterate(en.get(), &info, nullptr, cancellable.get(), &error)) {
+                *why = errorMessage(GErrorPtr(error).get());
+                break;
+            }
+            if (!info)
                 break;
             Side s;
             s.exists = true;
@@ -100,14 +115,23 @@ struct Comparer::Run {
         return out;
     }
 
-    void walk(const QByteArray& rel, const QString& relDisplay, std::vector<CompareEntry>& out)
+    // False when the folder could not be read on a side: `why` says which
+    // and how.
+    bool walk(const QByteArray& rel, const QString& relDisplay, std::vector<CompareEntry>& out, QString* why)
     {
         if (cancelled())
-            return;
+            return true;
         GPtr<GFile> l(rel.isEmpty() ? G_FILE(g_object_ref(left.gfile())) : g_file_get_child(left.gfile(), rel.constData()));
         GPtr<GFile> r(rel.isEmpty() ? G_FILE(g_object_ref(right.gfile())) : g_file_get_child(right.gfile(), rel.constData()));
-        const auto ls = list(l.get());
-        const auto rs = list(r.get());
+        QString leftWhy, rightWhy;
+        const auto ls = list(l.get(), &leftWhy);
+        const auto rs = list(r.get(), &rightWhy);
+        if (cancelled())
+            return true;
+        if (!leftWhy.isEmpty() || !rightWhy.isEmpty()) {
+            *why = !leftWhy.isEmpty() ? QStringLiteral("left: %1").arg(leftWhy) : QStringLiteral("right: %1").arg(rightWhy);
+            return false;
+        }
         std::map<QByteArray, std::pair<Side, Side>> both;
         for (const auto& [name, s] : ls)
             both[name].first = s;
@@ -115,16 +139,15 @@ struct Comparer::Run {
             both[name].second = s;
         for (const auto& [name, sides] : both) {
             if (cancelled())
-                return;
+                return true;
             const Side& a = sides.first;
             const Side& b = sides.second;
             const QByteArray childRel = rel.isEmpty() ? name : rel + '/' + name;
             const QString childDisplay = (relDisplay.isEmpty() ? QString() : relDisplay + QLatin1Char('/'))
                 + (a.exists ? a.display : b.display);
-            if (a.exists && b.exists && a.isDir && b.isDir) {
-                walk(childRel, childDisplay, out);
+            QString note;
+            if (a.exists && b.exists && a.isDir && b.isDir && walk(childRel, childDisplay, out, &note))
                 continue;
-            }
             CompareEntry e;
             e.relPath = childRel;
             e.display = childDisplay;
@@ -135,7 +158,10 @@ struct Comparer::Run {
             e.rightSize = b.size;
             e.leftModified = a.modified;
             e.rightModified = b.modified;
-            if (!b.exists)
+            if (!note.isEmpty()) {
+                e.difference = Difference::Unreadable;
+                e.note = note;
+            } else if (!b.exists)
                 e.difference = Difference::LeftOnly;
             else if (!a.exists)
                 e.difference = Difference::RightOnly;
@@ -150,22 +176,37 @@ struct Comparer::Run {
                 else if (options.hash && !a.isDir) {
                     GPtr<GFile> lf(g_file_get_child(left.gfile(), childRel.constData()));
                     GPtr<GFile> rf(g_file_get_child(right.gfile(), childRel.constData()));
-                    if (sha256(lf.get(), cancellable.get()) != sha256(rf.get(), cancellable.get()))
+                    QString leftWhy, rightWhy;
+                    const QByteArray lh = sha256(lf.get(), cancellable.get(), &leftWhy);
+                    const QByteArray rh = sha256(rf.get(), cancellable.get(), &rightWhy);
+                    if (!leftWhy.isEmpty() || !rightWhy.isEmpty()) {
+                        e.difference = Difference::Unreadable;
+                        e.note = !leftWhy.isEmpty() ? QStringLiteral("left: %1").arg(leftWhy)
+                                                    : QStringLiteral("right: %1").arg(rightWhy);
+                    } else if (lh != rh) {
                         e.difference = Difference::ContentDiffers;
+                    }
                 }
             }
             out.push_back(std::move(e));
         }
+        return true;
     }
 
     void run()
     {
         sinceProgress.start();
         std::vector<CompareEntry> out;
-        walk(QByteArray(), QString(), out);
+        QString why;
+        const bool read = walk(QByteArray(), QString(), out, &why);
         if (cancelled())
             return;
         const quint64 gen = generation;
+        if (!read) {
+            // A side that is not there to compare with: no rows at all.
+            post([gen, why](Comparer* c) { Q_EMIT c->failed(gen, why); });
+            return;
+        }
         post([gen, out = std::move(out)](Comparer* c) mutable { Q_EMIT c->finished(gen, std::move(out)); });
     }
 };

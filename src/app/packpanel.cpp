@@ -102,9 +102,6 @@ PackPanel::PackPanel(Config* config, QWidget* parent)
     destination_->setCurrentIndex(std::max(0, destination_->findData(config_->choice(kGroup, QStringLiteral("destination"), QStringLiteral("other")))));
 
     connect(format_, &QComboBox::currentIndexChanged, this, [this] { ext_->setText(QString::fromLatin1(extension())); });
-    connect(name_, &QLineEdit::returnPressed, this, [this] {
-        pack(queue_->isVisibleTo(this) && !(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier));
-    });
     connect(packBtn, &QPushButton::clicked, this, [this] { pack(false); });
     connect(queue_, &QPushButton::clicked, this, [this] { pack(true); });
     connect(closeBtn, &QPushButton::clicked, this, &PackPanel::closed);
@@ -164,7 +161,9 @@ void PackPanel::keyPressEvent(QKeyEvent* event)
         return;
     }
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-        pack(queue_->isVisibleTo(this) && !(event->modifiers() & Qt::ShiftModifier));  // from a combo box too
+        // The one place Enter is acted on: the name field passes the key
+        // on after its returnPressed, so a slot there made it two jobs.
+        pack(queue_->isVisibleTo(this) && !(event->modifiers() & Qt::ShiftModifier));
         return;
     }
     QWidget::keyPressEvent(event);

@@ -1329,6 +1329,37 @@ void CoreTest::compareTrees()
     QVERIFY(!plain.contains("both"));  // descended, not listed
     const auto hashed = compare(true);
     QCOMPARE(hashed.value("content.txt"), core::Difference::ContentDiffers);
+
+    if (::geteuid() == 0)
+        return;  // root reads everything
+    // What cannot be read is neither missing nor the same (#140): a
+    // folder closed on one side is one row, and what is in it on the
+    // other side is no orphan; two closed files are not equal by hash.
+    QVERIFY(QDir().mkpath(L + "/shut"));
+    QVERIFY(QDir().mkpath(R + "/shut"));
+    touch(R + "/shut/kept.txt", "k");
+    touch(L + "/sealed.txt", "aaaa");
+    touch(R + "/sealed.txt", "bbbb");
+    QVERIFY(::utime(QFile::encodeName(L + "/sealed.txt").constData(), &fixed) == 0);
+    QVERIFY(::utime(QFile::encodeName(R + "/sealed.txt").constData(), &fixed) == 0);
+    QVERIFY(QFile::setPermissions(L + "/shut", {}));
+    QVERIFY(QFile::setPermissions(L + "/sealed.txt", {}));
+    QVERIFY(QFile::setPermissions(R + "/sealed.txt", {}));
+    const auto closed = compare(true);
+    QVERIFY(QFile::setPermissions(L + "/shut", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    QCOMPARE(closed.value("shut"), core::Difference::Unreadable);
+    QVERIFY(!closed.contains("shut/kept.txt"));
+    QCOMPARE(closed.value("sealed.txt"), core::Difference::Unreadable);
+    QCOMPARE(closed.value("only-right"), core::Difference::RightOnly);  // the rest is compared
+
+    // A side that cannot be listed at all compares nothing.
+    core::Comparer comparer;
+    QSignalSpy failed(&comparer, &core::Comparer::failed);
+    QSignalSpy finished(&comparer, &core::Comparer::finished);
+    comparer.start(core::Location::fromPath(QFile::encodeName(L)), core::Location::fromPath(QFile::encodeName(R + "/gone")), {}, 5);
+    QVERIFY(failed.wait(2000));
+    QVERIFY(failed.first().at(1).toString().startsWith(QStringLiteral("right: ")));
+    QVERIFY(finished.isEmpty());
     QCOMPARE(hashed.value("same.txt"), core::Difference::Same);
 }
 

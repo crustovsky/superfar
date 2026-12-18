@@ -79,6 +79,7 @@ SyncPanel::SyncPanel(QWidget* parent)
 
     connect(compareBtn, &QPushButton::clicked, this, &SyncPanel::compare);
     connect(onlyDifferent_, &QCheckBox::toggled, this, [this] { onFinished(generation_, entries_); });
+    connect(table_, &QTreeWidget::itemChanged, this, [this] { armed_.reset(); });  // another set of rows
     connect(toRight_, &QPushButton::clicked, this, [this] { copy(Direction::ToRight); });
     connect(toLeft_, &QPushButton::clicked, this, [this] { copy(Direction::ToLeft); });
     connect(deleteRight_, &QPushButton::clicked, this, [this] { removeOrphans(true); });
@@ -89,7 +90,10 @@ SyncPanel::SyncPanel(QWidget* parent)
         if (gen == generation_)
             summary_->setText(tr("Comparing, %1 so far").arg(counted(static_cast<qint64>(n), tr("entry"), tr("entries"))));
     });
-    connect(comparer_, &core::Comparer::failed, this, [this](quint64, const QString& m) { summary_->setText(m); });
+    connect(comparer_, &core::Comparer::failed, this, [this](quint64 gen, const QString& m) {
+        if (gen == generation_)
+            summary_->setText(tr("Cannot compare: %1").arg(m));
+    });
     setFocusProxy(table_);
 }
 
@@ -104,6 +108,7 @@ void SyncPanel::show(const core::Location& left, const core::Location& right)
 void SyncPanel::compare()
 {
     ++generation_;
+    armed_.reset();
     entries_.clear();
     table_->clear();
     core::CompareOptions o;
@@ -124,6 +129,7 @@ QString SyncPanel::describe(core::Difference d)
     case core::Difference::RightNewer: return tr("right newer");
     case core::Difference::SizeDiffers: return tr("size differs");
     case core::Difference::ContentDiffers: return tr("content differs");
+    case core::Difference::Unreadable: return tr("cannot be read");
     }
     return {};
 }
@@ -146,7 +152,15 @@ void SyncPanel::onFinished(quint64 generation, std::vector<core::CompareEntry> e
                                                  sideText(e.rightExists, e.isDir, e.rightSize, e.rightModified)});
         row->setData(0, Qt::UserRole, static_cast<qulonglong>(i));
         row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
-        row->setCheckState(0, diff ? Qt::Checked : Qt::Unchecked);
+        // What could not be read is shown and never acted on.
+        const bool unreadable = e.difference == core::Difference::Unreadable;
+        if (unreadable) {
+            row->setFlags(row->flags() & ~Qt::ItemIsUserCheckable);
+            row->setToolTip(2, e.note);
+            row->setText(2, QStringLiteral("%1 (%2)").arg(describe(e.difference), e.note));
+        } else {
+            row->setCheckState(0, diff ? Qt::Checked : Qt::Unchecked);
+        }
     }
     summary_->setText(tr("%1 compared, %2 differ").arg(counted(static_cast<qint64>(entries_.size()), tr("entry"), tr("entries"))).arg(different));
 }
@@ -156,7 +170,7 @@ std::vector<const core::CompareEntry*> SyncPanel::checkedEntries() const
     std::vector<const core::CompareEntry*> out;
     for (int i = 0; i < table_->topLevelItemCount(); ++i) {
         QTreeWidgetItem* row = table_->topLevelItem(i);
-        if (row->checkState(0) == Qt::Checked)
+        if ((row->flags() & Qt::ItemIsUserCheckable) && row->checkState(0) == Qt::Checked)
             out.push_back(&entries_[row->data(0, Qt::UserRole).toULongLong()]);
     }
     return out;
@@ -168,9 +182,31 @@ void SyncPanel::copy(Direction direction)
     const core::Location& to = direction == Direction::ToRight ? right_ : left_;
     // Rows that exist on the source side, grouped by their parent folder on
     // the target side; one transfer job per group, overwriting.
+    // Replacing is fine where the source is the newer one. Anything else
+    // that is there on the target (newer, or of the same time and yet
+    // different) is said first: the rows start checked, and one key must not put an
+    // old file over a new one.
+    const bool toRight = direction == Direction::ToRight;
+    // By the times themselves: a row reads "size differs" before it
+    // reads "newer", and most files that changed did both.
+    int atRisk = 0;
+    for (const core::CompareEntry* e : checkedEntries()) {
+        const qint64 source = toRight ? e->leftModified : e->rightModified;
+        const qint64 target = toRight ? e->rightModified : e->leftModified;
+        atRisk += e->leftExists && e->rightExists && source <= target ? 1 : 0;
+    }
+    if (atRisk > 0 && armed_ != direction) {
+        armed_ = direction;
+        summary_->setText((toRight ? tr("%1 on the right not older than the left one would be replaced: %2 again to do so, or uncheck")
+                                   : tr("%1 on the left not older than the right one would be replaced: %2 again to do so, or uncheck"))
+                              .arg(counted(atRisk, tr("item"), tr("items")),
+                                   (toRight ? toRight_ : toLeft_)->text().remove(QLatin1Char('&'))));
+        return;
+    }
+    armed_.reset();
     std::map<QByteArray, std::vector<core::Location>> groups;
     for (const core::CompareEntry* e : checkedEntries()) {
-        const bool exists = direction == Direction::ToRight ? e->leftExists : e->rightExists;
+        const bool exists = toRight ? e->leftExists : e->rightExists;
         if (!exists)
             continue;
         const int slash = e->relPath.lastIndexOf('/');
