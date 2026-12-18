@@ -21,6 +21,7 @@ private Q_SLOTS:
     void sessionRoundTrip();
     void keysWrittenOnce();
     void oldDefaultsMigrateOnce();
+    void theFileKeepsItsText();
     void historyRanking();
     void columns();
     void handWrittenLists();
@@ -183,6 +184,103 @@ void ConfigTest::oldDefaultsMigrateOnce()
     QVERIFY(c.keyBindings().value(QStringLiteral("About")).isEmpty());
 }
 
+void ConfigTest::theFileKeepsItsText()
+{
+    // The config is the user's file. A line added for a new command went
+    // in through QSettings, which wrote the whole file anew: no comments,
+    // keys sorted, [columns/left] turned into [columns] (#160).
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString real = tmp.path() + "/dotfiles/superfar.ini";
+    const QString path = tmp.path() + "/superfar.ini";
+    QVERIFY(QDir().mkpath(tmp.path() + "/dotfiles"));
+    const QByteArray before = "; mine, kept in a dotfiles repository\n"
+                              "[layout]\n"
+                              "split=stacked\n"
+                              "\n"
+                              "[keys]\n"
+                              "; the two I use most, the other way round\n"
+                              "Move=F5\n"
+                              "Copy=\"F6;Ctrl+F6\"\n"
+                              "Preview=Ctrl+Q\n"
+                              "this line is not one\n"
+                              "\n"
+                              "[columns/left]\n"
+                              "order=name, size\n"
+                              "; the end";  // and no newline after it
+    auto text = [&] {
+        QFile f(real);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    {
+        QFile f(real);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(before);
+    }
+    QVERIFY(QFile::link(real, path));  // as a dotfile manager places it
+    const QList<QPair<QString, QStringList>> defaults = {
+        {QStringLiteral("Copy"), {QStringLiteral("F5")}},
+        {QStringLiteral("Move"), {QStringLiteral("F6")}},
+        {QStringLiteral("Mkdir"), {QStringLiteral("F7")}},
+        {QStringLiteral("Preview"), {QStringLiteral("Ctrl+F4"), QStringLiteral("Ctrl+Q")}},
+        {QStringLiteral("GoUp"), {QStringLiteral("Backspace"), QStringLiteral("Left")}},
+        {QStringLiteral("About"), {}}};
+    const QList<Config::RetiredKey> retired = {{QStringLiteral("Preview"), QStringLiteral("Ctrl+Q"), QStringLiteral("0.8")}};
+    QByteArray after = before;
+    after.replace("Preview=Ctrl+Q\n", "Preview=\"Ctrl+F4;Ctrl+Q\"\n");
+    after.replace("this line is not one\n", "this line is not one\nMkdir=F7\nGoUp=\"Backspace;Left\"\nAbout=\n");
+    after += '\n';
+    for (int start = 0; start < 2; ++start) {
+        Config c(path);
+        c.writeDefaultKeys(defaults, retired, QStringLiteral("0.9.9"));
+        c.sync();
+        QCOMPARE(text(), after);  // the new lines and the old default's, nothing else; then nothing at all
+        QVERIFY(QFileInfo(path).isSymLink());
+        const auto keys = c.keyBindings();
+        QCOMPARE(keys.value(QStringLiteral("Copy")), QStringList({QStringLiteral("F6"), QStringLiteral("Ctrl+F6")}));
+        QCOMPARE(keys.value(QStringLiteral("GoUp")), QStringList({QStringLiteral("Backspace"), QStringLiteral("Left")}));
+        QCOMPARE(keys.value(QStringLiteral("Preview")), QStringList({QStringLiteral("Ctrl+F4"), QStringLiteral("Ctrl+Q")}));
+        QVERIFY(keys.contains(QStringLiteral("About")) && keys.value(QStringLiteral("About")).isEmpty());
+        QVERIFY(c.stackedSplit());
+        QCOMPARE(c.columns(QStringLiteral("left")).order, QStringList({QStringLiteral("name"), QStringLiteral("size")}));
+    }
+
+    // No file: one is made, in the order of the commands, saying what it is.
+    const QString fresh = tmp.path() + "/new/superfar.ini";
+    {
+        Config c(fresh);
+        c.writeDefaultKeys(defaults);
+        QCOMPARE(c.keyBindings().size(), 6);
+        QCOMPARE(c.keyBindings().value(QStringLiteral("GoUp")), QStringList({QStringLiteral("Backspace"), QStringLiteral("Left")}));
+    }
+    QFile made(fresh);
+    QVERIFY(made.open(QIODevice::ReadOnly));
+    const QList<QByteArray> lines = made.readAll().split('\n');
+    QVERIFY(lines.value(0).startsWith(';'));
+    QCOMPARE(lines.mid(1), QList<QByteArray>({"[keys]", "Copy=F5", "Move=F6", "Mkdir=F7", "Preview=\"Ctrl+F4;Ctrl+Q\"",
+                                              "GoUp=\"Backspace;Left\"", "About=", ""}));
+
+    // A file with no [keys] gets the section at its end; keys that need
+    // more than quotes come back as they went.
+    const QString bare = tmp.path() + "/bare.ini";
+    {
+        QFile f(bare);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[layout]\r\npreview=third\r\n");
+    }
+    Config c(bare);
+    c.writeDefaultKeys({{QStringLiteral("A"), {QStringLiteral("Ctrl+\\"), QStringLiteral("Ctrl+,")}},
+                        {QStringLiteral("B"), {QStringLiteral("Ctrl+\"")}},
+                        {QStringLiteral("C"), {QStringLiteral("@")}}});
+    QVERIFY(c.previewThirdSlot());
+    QCOMPARE(c.keyBindings().value(QStringLiteral("A")), QStringList({QStringLiteral("Ctrl+\\"), QStringLiteral("Ctrl+,")}));
+    QCOMPARE(c.keyBindings().value(QStringLiteral("B")), QStringList({QStringLiteral("Ctrl+\"")}));
+    QCOMPARE(c.keyBindings().value(QStringLiteral("C")), QStringList({QStringLiteral("@")}));
+    QFile b(bare);
+    QVERIFY(b.open(QIODevice::ReadOnly));
+    QVERIFY(b.readAll().startsWith("[layout]\r\npreview=third\r\n\n[keys]\n"));
+}
+
 void ConfigTest::historyRanking()
 {
     const qint64 now = 1'000'000'000;
@@ -326,14 +424,13 @@ void ConfigTest::keyLinesWithSeveralKeys()
     QCOMPARE(problems.size(), 1);
     QVERIFY(problems.first().startsWith(QStringLiteral("Mark:")));
     QVERIFY(problems.first().contains(QStringLiteral("Mark=\"Ins;Shift+Down\"")));
-    // Once a new command's line is added, QSettings writes the file
-    // back as it read it: the dropped keys are gone from it for good,
-    // which is why the report is made before that. What the app writes
-    // itself is quoted and raises nothing.
+    // A new command's line is added without touching the others (#160):
+    // the line stays as typed, so the report is made until it is put
+    // right. What the app writes itself is quoted and raises nothing.
     c.writeDefaultKeys({{QStringLiteral("Activate"), {QStringLiteral("Right"), QStringLiteral("Return")}}});
     c.sync();
     Config again(tmp.path() + "/superfar.ini");
-    QVERIFY(again.unquotedKeyLines().isEmpty());
+    QCOMPARE(again.unquotedKeyLines(), problems);
     QCOMPARE(again.keyBindings().value(QStringLiteral("Activate")),
              QStringList({QStringLiteral("Right"), QStringLiteral("Return")}));
     QCOMPARE(again.keyBindings().value(QStringLiteral("GoUp")),

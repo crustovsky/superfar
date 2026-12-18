@@ -50,8 +50,8 @@ int main(int argc, char** argv)
     }
 
     Config config;
-    // Read from the file as the user left it: adding a new command's
-    // line below makes QSettings write it back without what it dropped.
+    // What QSettings drops from a line (the keys after an unquoted
+    // semicolon) only the file's text still shows.
     const QStringList unquoted = config.unquotedKeyLines();
     config.writeDefaultKeys(keymap::defaults(), keymap::retiredDefaults(), QStringLiteral(SUPERFAR_VERSION));
     const QStringList problems = keymap::applyBindings(config.keyBindings()) + unquoted;
