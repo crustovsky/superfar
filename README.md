@@ -68,9 +68,9 @@ thumbnail; nothing else changes.
 | | What you get | Where |
 |---|---|---|
 | **Two panes** | Always open, each with its own path bar, tabs and status line; the active one is unmistakable. | Tab, Ctrl+F1, Ctrl+F2 |
-| **Tabs** | A tab owns its folder, sort, filter, marks and cursor. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10 |
+| **Tabs** | A tab owns its folder, sort, filter, marks, cursor and the trail of folders it showed, to go back and forward along. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10, Alt+Left, Alt+Right |
 | **Folder tree** | One tree that follows the active tab: the filesystem, the trash, your GTK bookmarks, mounts and the network. | Shift+Tab, Ctrl+F3 |
-| **Function key bar** | F1 to F10 with what they do, relabelled while Shift, Ctrl or Alt is held. The menu bar stays out of the way until F9, and a right click offers the same commands for what is under the pointer. | always on screen |
+| **Function key bar** | F1 to F10 with what they do, relabelled while Shift, Ctrl, Alt or Ctrl+Shift is held. The menu bar stays out of the way until F9, and a right click offers the same commands for what is under the pointer. | always on screen |
 | **Columns** | Size, Items, Modified, Permissions, Owner. Drag a header to reorder, right click it to choose; each pane keeps its own. Size, count and date are never cut short. | Ctrl+F8, the header |
 
 ### Working with files
@@ -129,22 +129,22 @@ Click one for its full size.
 
 ## Keys
 
-Almost everything is on a function key, in four layers, and the bar at
-the bottom shows the layer of whatever modifier you hold, naming the
-modifier at its left end:
+Almost everything is on a function key, in five layers, and the bar at
+the bottom shows the layer of whatever modifier you hold, naming it
+at its left end:
 
-| | plain | Shift | Ctrl | Alt |
-|---|---|---|---|---|
-| **F1** | help | about | left pane | go to |
-| **F2** | rename | multi-rename | right pane | properties |
-| **F3** | view | open with | tree | terminal |
-| **F4** | edit | new file | preview | |
-| **F5** | copy | sync | sizes | pack |
-| **F6** | move | extract | thumbnails | bookmark |
-| **F7** | new folder | | hidden files | find |
-| **F8** | trash | delete | columns | invert marks |
-| **F9** | menu | undo | syntax colours | mark by pattern |
-| **F10** | quit | redo | lock tab | unmark by pattern |
+| | plain | Shift | Ctrl | Alt | Ctrl+Shift |
+|---|---|---|---|---|---|
+| **F1** | help | about | left pane | go to | back |
+| **F2** | rename | multi-rename | right pane | properties | forward |
+| **F3** | view | open with | tree | terminal | |
+| **F4** | edit | new file | preview | | |
+| **F5** | copy | sync | sizes | pack | |
+| **F6** | move | extract | thumbnails | bookmark | |
+| **F7** | new folder | | hidden files | find | |
+| **F8** | trash | delete | columns | invert marks | |
+| **F9** | menu | undo | syntax colours | mark by pattern | |
+| **F10** | quit | redo | lock tab | unmark by pattern | |
 
 Each layer has one rule:
 
@@ -156,6 +156,9 @@ Each layer has one rule:
   the window, F5 to F10 the settings of the tab.
 - **Alt** is tools and panels, then the marks on F8 to F10. Alt+F4 is
   left to the window manager.
+- **Ctrl+Shift** is what the others had no room for: back and forward
+  along the tab's trail, also on Alt+Left, Alt+Right and a mouse's thumb
+  buttons.
 
 F1 shows the same grid and every key inside the window, with whatever
 you have remapped. A config written by 0.9 or older follows the keys

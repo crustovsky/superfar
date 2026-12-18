@@ -49,7 +49,8 @@ const std::vector<Group>& groups()
             {Command::Paste, "&Paste"},
         }},
         {"&Go", {
-            {Command::GoUp, "&Up"}, {Command::EditPath, "&Path"}, {Command::GoTo, "&Go to"},
+            {Command::GoUp, "&Up"}, {Command::Back, "Bac&k"}, {Command::Forward, "For&ward"},
+            {Command::EditPath, "&Path"}, {Command::GoTo, "&Go to"},
             {Command::Find, "&Find in tree"}, {Command::Bookmark, "&Bookmark this folder"},
             {Command::Sync, "&Sync with the other pane"}, {Command::Reload, "&Reload"},
             {Command::OpenTerminal, "T&erminal here"},

@@ -111,6 +111,7 @@ void Tab::showArchiveDir(const QByteArray& dir)
     placeCursor();
     updateStatus();
     Q_EMIT locationChanged(location_);
+    history_.arrived(location_);
     if (std::exchange(visiting_, false))
         Q_EMIT navigated(location_);
     Q_EMIT loaded();

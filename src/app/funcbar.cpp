@@ -101,7 +101,8 @@ void FuncBar::measure()
     const int chrome = b->sizeHint().width() - textWidth(b->text());
     oneRow_ = 0;
     for (const Qt::KeyboardModifiers mods : {Qt::KeyboardModifiers(Qt::NoModifier), Qt::KeyboardModifiers(Qt::ShiftModifier),
-                                             Qt::KeyboardModifiers(Qt::ControlModifier), Qt::KeyboardModifiers(Qt::AltModifier)}) {
+                                             Qt::KeyboardModifiers(Qt::ControlModifier), Qt::KeyboardModifiers(Qt::AltModifier),
+                                             Qt::ControlModifier | Qt::ShiftModifier}) {
         int width = held_->width();
         for (int i = 0; i < buttons_.size(); ++i)
             width += chrome + textWidth(labelOf(mods, i));

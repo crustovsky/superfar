@@ -81,18 +81,21 @@ QString describe(keymap::Command c)
     case Command::Undo: return QStringLiteral("undo the last copy, move, trash, rename, new folder or file, extract, pack or attribute change; what it created goes to the trash; where there is none it asks before deleting");
     case Command::Redo: return QStringLiteral("redo what was undone");
     case Command::ToggleHighlight: return QStringLiteral("syntax colours in the viewer and the preview, on or off; they come from bat when it is installed, in the theme bat is set to");
+    case Command::Back: return QStringLiteral("back to the folder this tab showed before, the cursor where it was");
+    case Command::Forward: return QStringLiteral("forward again, until the tab goes somewhere else");
     case Command::OpenTerminal: return QStringLiteral("open a terminal in this folder: xdg-terminal-exec, else $TERMINAL, with your shell");
     case Command::None: return {};
     }
     return {};
 }
 
-// The four layers of the function bar as one grid, read from the
+// The five layers of the function bar as one grid, read from the
 // keymap so it cannot drift from the bar or from a remapped config.
 QStringList layerGrid()
 {
-    const struct { Qt::KeyboardModifier mod; const char* title; } layers[] = {
-        {Qt::NoModifier, "plain"}, {Qt::ShiftModifier, "Shift"}, {Qt::ControlModifier, "Ctrl"}, {Qt::AltModifier, "Alt"}};
+    const struct { Qt::KeyboardModifiers mod; const char* title; } layers[] = {
+        {Qt::NoModifier, "plain"}, {Qt::ShiftModifier, "Shift"}, {Qt::ControlModifier, "Ctrl"}, {Qt::AltModifier, "Alt"},
+        {Qt::ControlModifier | Qt::ShiftModifier, "Ctrl+Shift"}};
     QList<QStringList> columns;
     for (const auto& layer : layers) {
         QStringList column{QString::fromLatin1(layer.title)};

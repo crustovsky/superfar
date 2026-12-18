@@ -16,6 +16,8 @@ namespace {
 //          so their slots hold undo and redo.
 //   Ctrl   what is shown, toggles only: F1 to F4 the parts of the
 //          window, F5 to F10 the settings of the tab.
+//   Ctrl+Shift  what the three above had no room for: going places
+//          first (F1 back, F2 forward).
 //   Alt    tools and panels that open something or go somewhere, then
 //          the marks as one block (F8 to F10). Alt+F4 stays empty:
 //          window managers take it.
@@ -109,6 +111,10 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::SHIFT | Qt::Key_F10), Command::Redo},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), Command::Redo},
         {QKeySequence(Qt::ALT | Qt::Key_F3), Command::OpenTerminal},
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F1), Command::Back},
+        {QKeySequence(Qt::ALT | Qt::Key_Left), Command::Back},  // what browsers and file managers use
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F2), Command::Forward},
+        {QKeySequence(Qt::ALT | Qt::Key_Right), Command::Forward},
     };
     return t;
 }
@@ -216,6 +222,8 @@ QString label(Command command)
     case Command::Redo: return QStringLiteral("Redo");
     case Command::ToggleHighlight: return QStringLiteral("Syntax");
     case Command::OpenTerminal: return QStringLiteral("Terminal");
+    case Command::Back: return QStringLiteral("Back");
+    case Command::Forward: return QStringLiteral("Forward");
     case Command::None: return {};
     }
     return {};
@@ -249,7 +257,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::PreviewMute, "PreviewMute"},
         {Command::Columns, "Columns"},
         {Command::Undo, "Undo"}, {Command::Redo, "Redo"}, {Command::ToggleHighlight, "ToggleHighlight"},
-        {Command::OpenTerminal, "OpenTerminal"},
+        {Command::OpenTerminal, "OpenTerminal"}, {Command::Back, "Back"}, {Command::Forward, "Forward"},
     };
     return n;
 }

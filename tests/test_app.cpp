@@ -86,12 +86,14 @@ void AppTest::functionKeyLayers()
     // What the bar shows with a modifier held, row by row. A dash is a
     // free key.
     using keymap::Command;
-    const struct { Qt::KeyboardModifier mod; QStringList row; } layers[] = {
+    const struct { Qt::KeyboardModifiers mod; QStringList row; } layers[] = {
         {Qt::NoModifier, {"Help", "Rename", "View", "Edit", "Copy", "Move", "Mkdir", "Trash", "Menu", "Quit"}},
         {Qt::ShiftModifier, {"About", "MultiRename", "OpenWith", "NewFile", "Sync", "Extract", "-", "DeletePermanent", "Undo", "Redo"}},
         {Qt::ControlModifier, {"HideLeft", "HideRight", "ToggleTree", "Preview", "ToggleSizes", "ToggleThumbnails",
                                "ToggleHidden", "Columns", "ToggleHighlight", "LockTab"}},
         {Qt::AltModifier, {"GoTo", "Properties", "OpenTerminal", "-", "Pack", "Bookmark", "Find", "InvertMarks", "MarkGlob", "UnmarkGlob"}},
+        // The fifth layer, for what the three had no room left for (#216).
+        {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "-", "-", "-", "-", "-", "-", "-", "-"}},
     };
     for (const auto& layer : layers) {
         QStringList row;
@@ -137,7 +139,8 @@ void AppTest::functionKeyLayers()
     QCOMPARE(keymap::lookup(QKeySequence(Qt::ALT | Qt::Key_F4)), Command::None);
     // The help carries the same grid, a row per key.
     const QString text = help::text();
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\n {5}plain +Shift +Ctrl +Alt\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\n {5}plain +Shift +Ctrl +Alt +Ctrl\\+Shift\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF2 +Rename +Multi-rename +Right +Properties +Forward\\n"))));
     QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF3 +View +Open with +Tree"))));
     QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF10 +Quit +Redo +Lock +Deselect\\n"))));
 }

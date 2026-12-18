@@ -1,7 +1,7 @@
 // The function key bar: ten buttons labelled from the keymap, relabelled
-// while Shift, Ctrl or Alt is held, with the held modifier named at the
-// left end. Clicking one runs what that key would. Where the widest of
-// the four layers does not fit one row the bar takes two, F1 to F5 over
+// while Shift, Ctrl, Alt or Ctrl and Shift are held, with what is held
+// named at the left end. Clicking one runs what that key would. Where the widest of
+// the five layers does not fit one row the bar takes two, F1 to F5 over
 // F6 to F10, so it is as high with a modifier held as without.
 #pragma once
 
