@@ -125,6 +125,7 @@ private Q_SLOTS:
     void extractEncrypted();
     void extractEncrypted_data();
     void wrongPasswordTheZipTakes();
+    void extractLiteralNames();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
     void undoOfAnAbortedJob();
@@ -1520,6 +1521,33 @@ void JobsTest::wrongPasswordTheZipTakes()
     QCOMPARE(damaged.log().size(), 1u);
     QVERIFY2(damaged.log().front().path.endsWith(QStringLiteral("/t.zip/x.txt")), qPrintable(damaged.log().front().path));
     QVERIFY(!QFile::exists(tmp.path() + "/again/x.txt"));  // no rubbish placed
+}
+
+void JobsTest::extractLiteralNames()
+{
+    // bsdtar reads member names as patterns; a marked member is a name
+    // (#143): the one with brackets is not its neighbour without them.
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/src/d[1]"));
+    write(tmp.path() + "/src/file[1].txt", "brackets");
+    write(tmp.path() + "/src/file1.txt", "plain");
+    write(tmp.path() + "/src/a*b", "star");
+    write(tmp.path() + "/src/aXb", "x");
+    write(tmp.path() + "/src/what?", "mark");
+    write(tmp.path() + "/src/back\\slash", "bs");
+    write(tmp.path() + "/src/d[1]/in", "inside");
+    const QString tar = tmp.path() + "/t.tar";
+    if (QProcess::execute("bsdtar", {"-cf", tar, "-C", tmp.path(), "src"}) != 0)
+        QSKIP("needs bsdtar");
+    const QString out = tmp.path() + "/out";
+    QVERIFY(QDir().mkpath(out));
+    core::ExtractJob job(loc(tar), {"src/file[1].txt", "src/a*b", "src/what?", "src/back\\slash", "src/d[1]"}, loc(out), 1);
+    runJob(job);
+    QVERIFY2(job.log().empty(), qPrintable(job.log().empty() ? QString() : job.log().front().path + job.log().front().message));
+    QCOMPARE(QDir(out).entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name),
+             QStringList({"a*b", "back\\slash", "d[1]", "file[1].txt", "what?"}));
+    QCOMPARE(read(out + "/file[1].txt"), QByteArray("brackets"));
+    QCOMPARE(read(out + "/d[1]/in"), QByteArray("inside"));
 }
 
 void JobsTest::extractMergesAndKeepsModes()
