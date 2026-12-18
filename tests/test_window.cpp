@@ -165,6 +165,7 @@ private Q_SLOTS:
     void viewerLoadsOnInAOneLineFile();
     void upFromALockedTab();
     void propertiesOverDBus();
+    void revealFromALockedTab();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -1560,6 +1561,32 @@ void WindowTest::hiddenTreeNotesOnlyWhatItLoaded()
     window_->execute(Command::ToggleTree);
     QTRY_VERIFY(tree()->isVisible());
     QCOMPARE(tree()->notedWhileHidden(), 0);
+}
+
+void WindowTest::revealFromALockedTab()
+{
+    // A browser asks to show a download while the active tab is locked:
+    // the folder opens in a new tab, and the cursor belongs on the file
+    // there. The name was set after the navigation had been handed on,
+    // so it stayed in the locked tab for whatever that loaded next.
+    Tab* locked = left()->activeTab();
+    locked->setLocked(true);
+    write(b_ + "/zz-download.bin", "x");
+    window_->showItem(loc(b_ + "/zz-download.bin"));
+    QCOMPARE(left()->tabCount(), 2);
+    Tab* shown = left()->activeTab();
+    QVERIFY(shown != locked);
+    QTRY_COMPARE(shown->location(), loc(b_));
+    QTRY_COMPARE(shown->currentName(), QByteArray("zz-download.bin"));
+    // And the locked tab was left as it was.
+    QCOMPARE(locked->location(), loc(a_));
+    locked->setLocked(false);
+    write(a_ + "/sub/aaa", "first");
+    write(a_ + "/sub/zz-download.bin", "another of that name");
+    locked->navigate(loc(a_ + "/sub"));
+    QTRY_COMPARE(locked->location(), loc(a_ + "/sub"));
+    QTRY_COMPARE(locked->entryNames().size(), 2);
+    QTRY_COMPARE(locked->currentName(), QByteArray("aaa"));  // the first row, not the name left behind
 }
 
 void WindowTest::propertiesOverDBus()
