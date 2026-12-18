@@ -23,7 +23,7 @@ jobs:
           sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUPERFAR_WERROR=ON
       - name: Build
         run: cmake --build build
       - name: Tests

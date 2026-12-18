@@ -272,8 +272,10 @@ preview=borrow
 
 ## Building from source
 
-Qt 6 (Core, Gui, Widgets, DBus), GLib and GIO 2.74 or newer, libglycin
-2, CMake 3.28, Ninja and a C++23 compiler:
+Qt 6 (Core, Gui, Widgets, DBus; Test for the tests), GLib and GIO,
+libglycin 2, CMake 3.28, Ninja and a C++23 compiler. It is built and
+tested on current Arch only (Qt 6.12, GLib 2.90 at the time of writing);
+CMake asks for Qt 6.5 and GLib 2.74, which nobody has tried.
 
 ```sh
 cmake -S . -B build -G Ninja
@@ -281,6 +283,10 @@ cmake --build build
 ctest --test-dir build
 build/src/app/superfar [left-folder [right-folder]]
 ```
+
+`-DBUILD_TESTING=OFF` leaves the tests out, and Qt Test with them.
+`-DSUPERFAR_WERROR=ON` makes warnings errors, as CI does; turn it on
+when you change the code.
 
 `cmake --install build --prefix ~/.local` installs the binary, the
 desktop entry and the icon. `tools/mkpkg.sh` and `tools/mktarball.sh`

@@ -39,6 +39,7 @@
 #include <csignal>
 #include <memory>
 #include <sys/stat.h>
+#include <clocale>
 #include <unistd.h>
 #include <utime.h>
 
@@ -245,18 +246,34 @@ void CoreTest::naturalSort()
         core::computeSortKey(e);
         return e;
     };
-    std::vector<core::Entry> v = {make("b"), make("a10"), make("a2"), make("Z", true), make("a1"), make("c", true)};
+    // Folders first and numbers by their value: so in any locale.
+    std::vector<core::Entry> v = {make("b"), make("a10"), make("a2"), make("z", true), make("a1"), make("c", true)};
     core::sortByName(v);
     QStringList names;
     for (const auto& e : v)
         names << e.display;
-    QCOMPARE(names, QStringList({"c", "Z", "a1", "a2", "a10", "b"}));
+    QCOMPARE(names, QStringList({"c", "z", "a1", "a2", "a10", "b"}));
 
     core::sortByName(v, false);
     names.clear();
     for (const auto& e : v)
         names << e.display;
-    QCOMPARE(names, QStringList({"Z", "c", "b", "a10", "a2", "a1"}));
+    QCOMPARE(names, QStringList({"z", "c", "b", "a10", "a2", "a1"}));
+
+    // Where a capital goes is the locale's own business: by value in C,
+    // beside its small letter in a language. Checked in one that is
+    // known, where the system has it; a package may be built where it
+    // has not (#169).
+    const QByteArray before = setlocale(LC_COLLATE, nullptr);
+    if (!setlocale(LC_COLLATE, "en_US.UTF-8"))
+        QSKIP("no en_US.UTF-8 locale here: the place of capitals is not checked");
+    v = {make("b"), make("Z"), make("a"), make("C")};
+    core::sortByName(v);
+    setlocale(LC_COLLATE, before.constData());
+    names.clear();
+    for (const auto& e : v)
+        names << e.display;
+    QCOMPARE(names, QStringList({"a", "b", "C", "Z"}));
 }
 
 void CoreTest::sortByColumns()

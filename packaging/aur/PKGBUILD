@@ -27,8 +27,8 @@ build() {
 }
 
 check() {
-  # Natural sort follows the locale; a C locale sorts by byte value.
-  LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ctest --test-dir build --output-on-failure
+  # Names are UTF-8; C.UTF-8 is there on every system, generated or not.
+  LANG=C.UTF-8 LC_ALL=C.UTF-8 ctest --test-dir build --output-on-failure
 }
 
 package() {
