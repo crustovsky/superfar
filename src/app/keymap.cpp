@@ -284,30 +284,32 @@ QList<QPair<QString, QStringList>> defaults()
     return out;
 }
 
-QList<QPair<QString, QString>> retiredDefaults()
+QList<Config::RetiredKey> retiredDefaults()
 {
+    const QString v05 = QStringLiteral("0.5"), v07 = QStringLiteral("0.7"), v08 = QStringLiteral("0.8");
+    const QString v085 = QStringLiteral("0.8.5"), v095 = QStringLiteral("0.9.5");
     // As the first run wrote them (portable text: Insert is "Ins").
-    return {{QStringLiteral("Mark"), QKeySequence(Qt::Key_Insert).toString(QKeySequence::PortableText)},  // 0.5: Shift+Down joined it
-            {QStringLiteral("About"), QString()},  // 0.7: it got Shift+F1; an empty line unbinds
-            {QStringLiteral("Properties"), QStringLiteral("Alt+Return;Alt+Enter")},  // 0.8: Alt+F2 joined them
+    return {{QStringLiteral("Mark"), QKeySequence(Qt::Key_Insert).toString(QKeySequence::PortableText), v05},  // Shift+Down joined it
+            {QStringLiteral("About"), QString(), v07},  // it got Shift+F1; an empty line unbinds
+            {QStringLiteral("Properties"), QStringLiteral("Alt+Return;Alt+Enter"), v08},  // Alt+F2 joined them
             // 0.8: each got its place on a function key layer
-            {QStringLiteral("ToggleHidden"), QStringLiteral("Ctrl+H")},
-            {QStringLiteral("Preview"), QStringLiteral("Ctrl+Q")},
-            {QStringLiteral("OpenWith"), QStringLiteral("Shift+Return;Shift+Enter")},
-            {QStringLiteral("GoTo"), QStringLiteral("Ctrl+G")},
-            {QStringLiteral("Bookmark"), QStringLiteral("Ctrl+D")},
+            {QStringLiteral("ToggleHidden"), QStringLiteral("Ctrl+H"), v08},
+            {QStringLiteral("Preview"), QStringLiteral("Ctrl+Q"), v08},
+            {QStringLiteral("OpenWith"), QStringLiteral("Shift+Return;Shift+Enter"), v08},
+            {QStringLiteral("GoTo"), QStringLiteral("Ctrl+G"), v08},
+            {QStringLiteral("Bookmark"), QStringLiteral("Ctrl+D"), v08},
             // 0.8.5: the marks got Alt+F8 to Alt+F10
-            {QStringLiteral("InvertMarks"), QStringLiteral("*")},
-            {QStringLiteral("MarkGlob"), QStringLiteral("Ctrl+=;Ctrl++;Num++")},
-            {QStringLiteral("UnmarkGlob"), QStringLiteral("Ctrl+-;Num+-")},
+            {QStringLiteral("InvertMarks"), QStringLiteral("*"), v085},
+            {QStringLiteral("MarkGlob"), QStringLiteral("Ctrl+=;Ctrl++;Num++"), v085},
+            {QStringLiteral("UnmarkGlob"), QStringLiteral("Ctrl+-;Num+-"), v085},
             // 0.9.5: the Ctrl layer in two blocks, the parts of the window
             // (F1 to F4) and the settings of the tab (F5 to F10)
-            {QStringLiteral("ToggleTree"), QStringLiteral("Ctrl+F5")},
-            {QStringLiteral("Preview"), QStringLiteral("Ctrl+F8;Ctrl+Q")},
-            {QStringLiteral("ToggleSizes"), QStringLiteral("Ctrl+F3")},
-            {QStringLiteral("ToggleThumbnails"), QStringLiteral("Ctrl+F4")},
-            {QStringLiteral("Columns"), QStringLiteral("Ctrl+F6")},
-            {QStringLiteral("LockTab"), QStringLiteral("Ctrl+Shift+L")}};
+            {QStringLiteral("ToggleTree"), QStringLiteral("Ctrl+F5"), v095},
+            {QStringLiteral("Preview"), QStringLiteral("Ctrl+F8;Ctrl+Q"), v095},
+            {QStringLiteral("ToggleSizes"), QStringLiteral("Ctrl+F3"), v095},
+            {QStringLiteral("ToggleThumbnails"), QStringLiteral("Ctrl+F4"), v095},
+            {QStringLiteral("Columns"), QStringLiteral("Ctrl+F6"), v095},
+            {QStringLiteral("LockTab"), QStringLiteral("Ctrl+Shift+L"), v095}};
 }
 
 QList<QKeySequence> keysOf(Command command)
@@ -342,34 +344,50 @@ QList<Command> allCommands()
 QStringList applyBindings(const QHash<QString, QStringList>& bindings)
 {
     QStringList problems;
+    static const std::vector<std::pair<QKeySequence, Command>> defaults = table();
     auto& t = table();
-    for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
-        const Command cmd = fromName(it.key());
-        if (cmd == Command::None) {
+    t = defaults;
+    for (auto it = bindings.cbegin(); it != bindings.cend(); ++it)
+        if (fromName(it.key()) == Command::None)
             problems << QStringLiteral("unknown command %1").arg(it.key());
+    // In the order of the table, never the hash's: who wins a key that
+    // two lines name is the same on every start.
+    QHash<QKeySequence, Command> taken;  // by a line that differs from its default
+    for (const auto& [cmd, latin] : names()) {
+        const QString line = QString::fromLatin1(latin);
+        const auto it = bindings.constFind(line);
+        if (it == bindings.cend())
             continue;
-        }
         std::vector<QKeySequence> seqs;
         bool ok = true;
         for (const QString& text : it.value()) {
             const QKeySequence seq(text.trimmed(), QKeySequence::PortableText);
             // Qt turns text it cannot read into Key_unknown, not an empty sequence.
             if (seq.isEmpty() || seq[0].key() == Qt::Key_unknown) {
-                problems << QStringLiteral("%1: cannot read key %2").arg(it.key(), text);
+                problems << QStringLiteral("%1: cannot read key %2").arg(line, text);
                 ok = false;
             } else {
                 seqs.push_back(seq);
             }
         }
-        if (!ok)
-            continue;
+        std::vector<QKeySequence> usual;
+        for (const auto& entry : defaults)
+            if (entry.second == cmd)
+                usual.push_back(entry.first);
+        if (!ok || seqs == usual)
+            continue;  // a line at its default asks for nothing
         std::erase_if(t, [cmd](const auto& entry) { return entry.second == cmd; });
         for (const QKeySequence& seq : seqs) {
+            if (const Command first = taken.value(seq, Command::None); first != Command::None && first != cmd) {
+                problems << QStringLiteral("%1 does not get %2: %3 has it").arg(line, seq.toString(), name(first));
+                continue;
+            }
             for (const auto& entry : t)  // one command per key: say whose key this was
-                if (entry.first == seq)
-                    problems << QStringLiteral("%1 takes %2 from %3").arg(it.key(), seq.toString(), name(entry.second));
+                if (entry.first == seq && entry.second != cmd)
+                    problems << QStringLiteral("%1 takes %2 from %3").arg(line, seq.toString(), name(entry.second));
             std::erase_if(t, [&seq](const auto& entry) { return entry.first == seq; });
             t.emplace_back(seq, cmd);
+            taken.insert(seq, cmd);
         }
     }
     return problems;

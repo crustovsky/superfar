@@ -527,12 +527,15 @@ void Tree::reveal(const core::Location& dir)
 
 void Tree::refresh(const core::Location& dir)
 {
-    if (!isVisible()) {
-        stale_.insert(dir.uri());
-        return;
-    }
+    // Only a folder the tree has loaded can be out of date; the rest
+    // are read when first opened. Noting every folder that changes
+    // while the tree is hidden grew without end.
     const QModelIndex idx = model_->indexFor(dir);
-    if (idx.isValid())
+    if (!idx.isValid())
+        return;
+    if (!isVisible())
+        stale_.insert(dir.uri());
+    else
         model_->refresh(idx);
 }
 

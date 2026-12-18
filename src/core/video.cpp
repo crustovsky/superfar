@@ -166,7 +166,8 @@ void FrameStreamer::probe(const Location& file, quint64 generation)
     const char* argv[] = {"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height,r_frame_rate,avg_frame_rate,duration:stream_side_data=rotation"
                           ":stream_tags=rotate:format=duration",
-                          "-of", "json", path.constData(), nullptr};
+                          "-of", "json", "-protocol_whitelist", "file", path.constData(), nullptr};
+    probe_.setOutputLimit(1 << 20);  // a description, not the film
     probe_.run(argv, [this, generation](const Child::Result& r) {
         if (!r.spawned) {
             Q_EMIT failed(generation, r.missing ? QStringLiteral("ffprobe is not installed (package ffmpeg)") : r.error,
@@ -204,7 +205,8 @@ void FrameStreamer::start(const Location& file, double seconds, FrameSize size, 
     // -ss before -i seeks the demuxer and decodes from the keyframe to
     // the exact time; -r makes the output a constant rate so one frame
     // is one tick of the caller's clock.
-    const char* argv[] = {"ffmpeg", "-nostdin", "-loglevel", "error", "-ss", at.constData(), "-i", path.constData(),
+    const char* argv[] = {"ffmpeg", "-nostdin", "-loglevel", "error", "-ss", at.constData(), "-protocol_whitelist", "file",
+                          "-i", path.constData(),
                           "-an", "-sn", "-dn", "-vf", scale.constData(), "-r", rate.constData(), "-f", "rawvideo",
                           "-pix_fmt", "bgra", "-", nullptr};
     GError* error = nullptr;

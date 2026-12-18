@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 namespace core {
 
@@ -19,14 +20,14 @@ PdfInfo parsePdfInfo(const QByteArray& output)
         const QByteArray value = raw.mid(colon + 1).trimmed();
         if (key == "Pages") {
             info.pages = std::max(0, value.toInt());
-        } else if (key == "Page size") {
+        } else if (key.startsWith("Page ") && key.endsWith(" size")) {  // "Page size", "Page    7 size"
             // "612 x 792 pts (letter)"
             const QList<QByteArray> parts = value.split(' ');
             if (parts.size() >= 3 && parts[1] == "x") {
                 info.widthPt = parts[0].toDouble();
                 info.heightPt = parts[2].toDouble();
             }
-        } else if (key == "Page rot") {
+        } else if (key.startsWith("Page ") && key.endsWith(" rot")) {
             rotation = value.toInt();
         } else if (key == "Encrypted") {
             info.encrypted = value.startsWith("yes");
@@ -79,12 +80,18 @@ double fitDpi(double widthPt, double heightPt, quint32 boxWidth, quint32 boxHeig
     const double scale = std::min(boxWidth / widthPt, boxHeight / heightPt);
     // Bounded both ways: a tiny slot still renders legibly for the zoom
     // ImageView does, and a huge page in a huge slot stays a few MB.
-    return std::clamp(72 * scale, 18.0, 400.0);
+    double dpi = std::clamp(72 * scale, 18.0, 400.0);
+    // The floor is for small slots, not for a page of a square kilometre.
+    const double pixels = (widthPt * dpi / 72) * (heightPt * dpi / 72);
+    if (pixels > static_cast<double>(kMaxPagePixels))
+        dpi *= std::sqrt(static_cast<double>(kMaxPagePixels) / pixels);
+    return dpi;
 }
 
 PageRenderer::PageRenderer(QObject* parent)
     : QObject(parent)
 {
+    info_.setOutputLimit(1 << 20);
 }
 
 PageRenderer::~PageRenderer()
@@ -98,6 +105,10 @@ bool PageRenderer::succeeded(const Child::Result& r, const char* tool, quint64 g
         Q_EMIT failed(generation,
                       r.missing ? QStringLiteral("%1 is not installed (package poppler)").arg(QLatin1String(tool)) : r.error,
                       r.missing);
+        return false;
+    }
+    if (r.overflow) {
+        Q_EMIT failed(generation, QStringLiteral("%1 wrote more than a page can be").arg(QLatin1String(tool)), false);
         return false;
     }
     if (!r.ok) {
@@ -124,7 +135,7 @@ void PageRenderer::info(const Location& file, quint64 generation)
     });
 }
 
-void PageRenderer::render(const Location& file, int page, double dpi, quint64 generation)
+void PageRenderer::render(const Location& file, int page, QSize box, quint64 generation)
 {
     render_.cancel();
     const QByteArray path = file.path();
@@ -132,19 +143,40 @@ void PageRenderer::render(const Location& file, int page, double dpi, quint64 ge
         Q_EMIT failed(generation, QStringLiteral("pages render from local files only"), true);
         return;
     }
+    // The size of this page, not of the first: the resolution that fits
+    // a stamp makes gigabytes of a poster.
     const QByteArray pageText = QByteArray::number(page);
-    const QByteArray dpiText = QByteArray::number(dpi, 'f', 2);
-    // No output root: a single page goes to stdout as a binary PPM.
+    const char* argv[] = {"pdfinfo", "-f", pageText.constData(), "-l", pageText.constData(), path.constData(), nullptr};
+    render_.setOutputLimit(1 << 20);
+    render_.run(argv, [this, path, page, box, generation](const Child::Result& r) {
+        if (!succeeded(r, "pdfinfo", generation))
+            return;
+        const PdfInfo size = parsePdfInfo(r.out);
+        renderAt(path, page, box,
+                 fitDpi(size.widthPt, size.heightPt, static_cast<quint32>(std::max(1, box.width())),
+                        static_cast<quint32>(std::max(1, box.height()))),
+                 generation);
+    });
+}
+
+void PageRenderer::renderAt(const QByteArray& path, int page, QSize box, double dpi, quint64 generation)
+{
+    const QByteArray pageText = QByteArray::number(page);
+    const QByteArray dpiText = QByteArray::number(dpi, 'f', 4);
+    // No output root: a single page goes to stdout as a binary PPM. If
+    // the size read was not the truth, the limit is: the page that fits
+    // and some slack for where the two tools round differently.
     const char* argv[] = {"pdftoppm", "-r", dpiText.constData(), "-f", pageText.constData(), "-l",
                           pageText.constData(), path.constData(), nullptr};
-    render_.run(argv, [this, generation, page, dpi](const Child::Result& r) {
+    render_.setOutputLimit(static_cast<qint64>(kMaxPagePixels * 3 + kMaxPagePixels / 2));
+    render_.run(argv, [this, generation, page, box](const Child::Result& r) {
         if (!succeeded(r, "pdftoppm", generation))
             return;
         Raster raster = parsePpm(r.out);
         if (raster.rgb.isEmpty())
             Q_EMIT failed(generation, QStringLiteral("pdftoppm wrote no page"), false);
         else
-            Q_EMIT rendered(generation, page, dpi, std::move(raster));
+            Q_EMIT rendered(generation, page, box, std::move(raster));
     });
 }
 

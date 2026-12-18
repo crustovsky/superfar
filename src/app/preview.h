@@ -63,7 +63,7 @@ private:
     static QImage wrap(const core::ImageFrame& frame);
     void noteZoom();
     void showArchive(const std::vector<core::ArchiveEntry>& entries, const core::ArchiveDropped& dropped);
-    void showThumbnail(const QString& contentType);
+    void showThumbnail(const core::Details& d);
     void showPicture(const QImage& image);
     void addNote(const QString& text);
     QString detailsText(const core::Details& d) const;

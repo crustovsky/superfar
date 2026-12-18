@@ -307,33 +307,35 @@ void Preview::onDetails(const core::Details& d)
     if (isPdfType(d.contentType) && !item_.path().isEmpty()) {
         // The thumbnail first, as it is usually cached; the first page at
         // slot size replaces it when pdftoppm is there.
-        showThumbnail(d.contentType);
+        showThumbnail(d);
         pdf_->start(item_);
         return;
     }
     if (isVideoType(d.contentType) && !item_.path().isEmpty()) {
-        showThumbnail(d.contentType);
+        showThumbnail(d);
         video_->start(item_);
         return;
     }
     if (isAudioType(d.contentType) && !item_.path().isEmpty()) {
         // The cover art, where tumbler finds one, and what the file is
         // as sound. It plays on the key, never by itself.
-        showThumbnail(d.contentType);
+        showThumbnail(d);
         audio_->start(item_);
         return;
     }
-    showThumbnail(d.contentType);
+    showThumbnail(d);
 }
 
-void Preview::showThumbnail(const QString& contentType)
+void Preview::showThumbnail(const core::Details& d)
 {
+    const QString& contentType = d.contentType;
     // Video, PDF, documents, fonts, audio with cover art: whatever tumbler
     // has a thumbnailer for, at its largest size.
     if (!thumbs_->supports(contentType))
         return;
     const QString uri = item_.uri();
-    const QString path = thumbs_->request(uri, contentType, core::Thumbnailer::Flavor::XXLarge);
+    // A link's own time is not its target's, which is what the picture is of.
+    const QString path = thumbs_->request(uri, contentType, core::Thumbnailer::Flavor::XXLarge, d.symlink ? 0 : d.modified);
     if (!path.isEmpty()) {
         picture_->setImage(QImage(path));
         stack_->setCurrentWidget(picture_);

@@ -11,11 +11,26 @@ std::vector<core::Location> Tab::selectedLocations() const
     std::vector<core::Location> out;
     if (model_->markedCount() > 0) {
         for (const QByteArray& name : model_->markedNamesInOrder())
-            out.push_back(location_.child(name));
+            out.push_back(location_.descendant(name));
     } else if (const QByteArray name = currentName(); !name.isEmpty()) {
-        out.push_back(location_.child(name));
+        out.push_back(location_.descendant(name));
     }
     return out;
+}
+
+std::vector<QByteArray> Tab::selectedNames() const
+{
+    if (model_->markedCount() > 0)
+        return model_->markedNamesInOrder();
+    const QByteArray name = currentName();
+    return name.isEmpty() ? std::vector<QByteArray>() : std::vector<QByteArray>{name};
+}
+
+QByteArray Tab::nameOf(const core::Location& item) const
+{
+    if (!search_.isEmpty())
+        return item.relativePathFrom(location_);
+    return item.parent() == location_ ? item.basename() : QByteArray();
 }
 
 QString Tab::selectionText() const
@@ -42,19 +57,24 @@ void Tab::clearMarks()
     model_->markAll(false);
 }
 
-void Tab::clearMarks(const core::Location& dir)
+void Tab::clearMarks(const QByteArray& viewKey)
 {
-    if (location_ == dir && !isArchive() && search_.isEmpty())
+    if (viewKey == this->viewKey())
         model_->markAll(false);
     else
-        marks_.forget(dir.uri().toUtf8());
+        marks_.forget(viewKey);
 }
 
-QByteArray Tab::markKey() const
+QByteArray Tab::folderKey(const core::Location& dir)
+{
+    return dir.uri().toUtf8();
+}
+
+QByteArray Tab::viewKey() const
 {
     // One folder view, one key: an archive folder and a search are not
     // the folder their location names.
-    QByteArray key = location_.uri().toUtf8();
+    QByteArray key = folderKey(location_);
     if (isArchive())
         key += '\0' + archiveDir_;
     else if (!search_.isEmpty())
@@ -65,14 +85,14 @@ QByteArray Tab::markKey() const
 void Tab::stashMarks()
 {
     if (location_.isValid() && model_->markedCount() > 0)
-        marks_.remember(markKey(), model_->markedNames());
+        marks_.remember(viewKey(), model_->markedNames());
 }
 
 void Tab::restoreMarks()
 {
     // A reload carries its marks itself; what the store holds for this
     // folder is spent either way, so a cleared set does not come back.
-    QSet<QByteArray> names = marks_.take(markKey());
+    QSet<QByteArray> names = marks_.take(viewKey());
     if (!pendingMarks_.isEmpty()) {
         names = std::move(pendingMarks_);
         pendingMarks_.clear();
@@ -92,7 +112,7 @@ void Tab::keepWhatWasDone()
     if (made.isEmpty())
         return;
     if (pendingMarks_.isEmpty())
-        pendingMarks_ = marks_.take(markKey());
+        pendingMarks_ = marks_.take(viewKey());
     pendingMarks_.unite(made);
 }
 

@@ -17,6 +17,7 @@ void Tab::onMonitor()
     }
     Q_EMIT folderChanged();
     reload();
+    model_->trustCachedSizes();  // a walk per folder for every file that comes or goes is too much
 }
 
 // An entry that is there changed: its row is brought up to date where

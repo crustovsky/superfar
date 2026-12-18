@@ -8,6 +8,12 @@
 
 #include <QKeyEvent>
 
+bool Tab::cursorIsSpecial() const
+{
+    const QModelIndex idx = view_->currentIndex();
+    return idx.isValid() && model_->entryAt(idx.row()).type == core::EntryType::Special;
+}
+
 bool Tab::execute(keymap::Command command)
 {
     using keymap::Command;
@@ -67,7 +73,7 @@ bool Tab::execute(keymap::Command command)
         QString error;
         const QString editor = core::editorCommand(&error);
         if (editor.isEmpty()
-            || !core::runInTerminal(location_, editor + QLatin1Char(' ') + QString::fromUtf8(core::shellQuote(name)),
+            || !core::runInTerminal(location_, editor + QLatin1Char(' ') + QString::fromUtf8(core::shellQuoteName(name)),
                                     false, &error))
             Q_EMIT message(error);
         return true;

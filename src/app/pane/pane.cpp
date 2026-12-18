@@ -231,7 +231,7 @@ Tab* Pane::makeTab(const core::Location& dir)
         }
         Q_EMIT sessionChanged();
     });
-    connect(tab, &Tab::openInNewTab, this, [this](const core::Location& dir) { newTab(dir); });
+    connect(tab, &Tab::openInNewTab, this, [this](const core::Location& dir, const QByteArray& cursor) { newTab(dir, cursor); });
     connect(tab, &Tab::sortChanged, this, &Pane::sessionChanged);
     connect(tab->view(), &ListView::columnResized, this, [this](const QString& column, int width) {
         columns_.widths.insert(column, width);
@@ -260,9 +260,10 @@ Tab* Pane::makeTab(const core::Location& dir)
     return tab;
 }
 
-Tab* Pane::newTab(const core::Location& dir)
+Tab* Pane::newTab(const core::Location& dir, const QByteArray& cursor)
 {
     Tab* tab = makeTab(dir);
+    tab->setCursorOnLoad(cursor);
     tab->navigate(dir);
     Q_EMIT sessionChanged();
     return tab;
@@ -357,9 +358,9 @@ void Pane::openPack(const core::Location& other)
                     Tab* t = activeTab();
                     if (!t)
                         return;
-                    std::vector<QByteArray> names;
-                    for (const core::Location& l : t->selectedLocations())
-                        names.push_back(l.basename());
+                    // As the rows name them: Find results go in by their
+                    // paths below the root, which is where bsdtar starts.
+                    const std::vector<QByteArray> names = t->selectedNames();
                     closeOwnOverlay();
                     Q_EMIT packRequested(t->location(), names, destination.child(name), options, queued);
                 });
@@ -379,6 +380,22 @@ void Pane::openPack(const core::Location& other)
     pack_->show(tab->selectionText(), stem, tab->location(), other);
     setOverlay(pack_);
     pack_->setFocus();
+}
+
+void Pane::showProperties(const std::vector<core::Location>& items)
+{
+    if (items.empty())
+        return;
+    if (!props_) {
+        props_ = new PropertiesPanel(services_.sizes, this);
+        connect(props_, &PropertiesPanel::closed, this, &Pane::closeOwnOverlay);
+        connect(props_, &PropertiesPanel::message, this, &Pane::showMessage);
+        connect(props_, &PropertiesPanel::applyRequested, this, &Pane::attributesRequested);
+    }
+    props_->offerQueue(services_.jobs && services_.jobs->busy());
+    props_->show(items);
+    setOverlay(props_);
+    props_->setFocus();
 }
 
 void Pane::refreshProperties()
@@ -474,6 +491,10 @@ bool Pane::execute(keymap::Command command)
         Tab* tab = activeTab();
         if (!tab)
             return true;
+        if (tab->isArchive()) {
+            showMessage(tr("Archives are read-only here"));
+            return true;
+        }
         const auto items = tab->selectedLocations();
         if (items.empty())
             return true;
@@ -492,9 +513,9 @@ bool Pane::execute(keymap::Command command)
                         const auto renamed = static_cast<qint64>(steps.size()) - temporary;
                         Q_EMIT undoable(tr("rename of %1").arg(counted(renamed, tr("item"), tr("items"))), items);
                     });
-            connect(rename_, &MultiRenamePanel::renamed, this, [this](const QByteArray& first) {
+            connect(rename_, &MultiRenamePanel::renamed, this, [this](const core::Location& first) {
                 if (Tab* t = activeTab())
-                    t->reloadWithCursor(first);
+                    t->reloadWithCursor(t->nameOf(first));
             });
         }
         rename_->show(items, tab->entryNames());
@@ -504,19 +525,10 @@ bool Pane::execute(keymap::Command command)
     }
     case Command::Properties: {
         Tab* tab = activeTab();
-        const auto items = tab ? tab->selectedLocations() : std::vector<core::Location>();
-        if (items.empty())
-            return true;
-        if (!props_) {
-            props_ = new PropertiesPanel(services_.sizes, this);
-            connect(props_, &PropertiesPanel::closed, this, &Pane::closeOwnOverlay);
-            connect(props_, &PropertiesPanel::message, this, &Pane::showMessage);
-            connect(props_, &PropertiesPanel::applyRequested, this, &Pane::attributesRequested);
-        }
-        props_->offerQueue(services_.jobs && services_.jobs->busy());
-        props_->show(items);
-        setOverlay(props_);
-        props_->setFocus();
+        if (tab && tab->isArchive())
+            showMessage(tr("Archives are read-only here"));  // members are not files to stat or chmod
+        else
+            showProperties(tab ? tab->selectedLocations() : std::vector<core::Location>());
         return true;
     }
     case Command::Help:
@@ -536,6 +548,12 @@ bool Pane::execute(keymap::Command command)
         const core::Location file = tab->cursorLocation();
         if (!file.isValid())
             return true;
+        if (tab->cursorIsSpecial()) {
+            // Opening a FIFO waits for a writer that may never come, in
+            // a thread nothing gets back; a device is not for reading.
+            showMessage(tr("%1 is not a regular file").arg(file.displayName()));
+            return true;
+        }
         ensureViewer()->open(file);
         setOverlay(viewer_);
         viewer_->setFocus();

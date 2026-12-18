@@ -25,27 +25,28 @@ bool isArchiveName(const QByteArray& name)
 namespace {
 
 // Skips n whitespace-separated fields; returns the offset of the next.
-int skipFields(const QByteArray& line, int n)
+// The fields of a line, as (start, end) pairs: at most `limit` of them,
+// which is all that can come before a name.
+std::vector<std::pair<int, int>> fields(const QByteArray& line, int limit)
 {
+    std::vector<std::pair<int, int>> out;
     int i = 0;
-    for (int f = 0; f < n; ++f) {
+    while (static_cast<int>(out.size()) < limit) {
         while (i < line.size() && line[i] == ' ')
             ++i;
+        if (i >= line.size())
+            break;
+        const int start = i;
         while (i < line.size() && line[i] != ' ')
             ++i;
+        out.emplace_back(start, i);
     }
-    while (i < line.size() && line[i] == ' ')
-        ++i;
-    return i;
+    return out;
 }
 
-QByteArray field(const QByteArray& line, int n)
+bool isNumber(const QByteArray& text)
 {
-    const int start = skipFields(line, n);
-    int end = start;
-    while (end < line.size() && line[end] != ' ')
-        ++end;
-    return line.mid(start, end - start);
+    return !text.isEmpty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
 }
 
 int monthIndex(const QByteArray& m)
@@ -172,28 +173,49 @@ bool cleanMemberPath(QByteArray& path, ArchiveDropped* dropped)
     return true;
 }
 
+// A line of bsdtar -tv: mode, links, owner, group, size, month, day,
+// clock or year, name. Owner and group are text of the archive's own
+// choosing and may hold spaces ("domain users"), so the fields are not
+// taken by position: the date is found (a size, a month, a day, a clock
+// or a year, in that order) and the name is what follows it by one space,
+// leading spaces of its own included.
 std::vector<ArchiveEntry> parseArchiveListing(const QByteArray& output, int currentYear, ArchiveDropped* dropped)
 {
+    constexpr int kFieldLimit = 24;
     std::vector<ArchiveEntry> out;
+    QSet<QByteArray> printed;  // names as the lines had them, for hard links
     for (const QByteArray& raw : output.split('\n')) {
         QByteArray line = raw;
         if (line.endsWith('\r'))
             line.chop(1);
         if (line.size() < 10)
             continue;
-        const QByteArray mode = field(line, 0);
-        if (mode.size() != 10)
+        const std::vector<std::pair<int, int>> f = fields(line, kFieldLimit);
+        const auto text = [&](size_t i) { return line.mid(f[i].first, f[i].second - f[i].first); };
+        if (f.empty() || f[0].first != 0 || f[0].second != 10)
             continue;
-        const int month = monthIndex(field(line, 5));
-        if (month == 0)
+        const QByteArray mode = text(0);
+        size_t at = 0;  // the month's field
+        int month = 0;
+        for (size_t i = 5; i + 2 < f.size() && at == 0; ++i) {
+            const QByteArray size = text(i - 1);
+            const QByteArray last = text(i + 2);
+            const int day = text(i + 1).toInt();
+            // A device has "major,minor" where the size is.
+            const bool sized = isNumber(size) || (size.contains(',') && isNumber(QByteArray(size).replace(',', "")));
+            const bool timed = (last.size() == 5 && last[2] == ':') || (last.size() == 4 && isNumber(last));
+            if (sized && (month = monthIndex(text(i))) != 0 && day >= 1 && day <= 31 && timed)
+                at = i;
+        }
+        if (at == 0)
             continue;
         ArchiveEntry e;
         e.isDir = mode[0] == 'd';
         e.symlink = mode[0] == 'l';
         e.executable = mode[3] == 'x' || mode[3] == 's';
-        e.size = field(line, 4).toULongLong();
-        const int day = field(line, 6).toInt();
-        const QByteArray clock = field(line, 7);
+        e.size = text(at - 1).toULongLong();
+        const int day = text(at + 1).toInt();
+        const QByteArray clock = text(at + 2);
         QDateTime when;
         if (clock.contains(':')) {
             when = QDateTime(QDate(currentYear, month, day), QTime::fromString(QString::fromLatin1(clock), QStringLiteral("HH:mm")));
@@ -203,12 +225,25 @@ std::vector<ArchiveEntry> parseArchiveListing(const QByteArray& output, int curr
             when = QDateTime(QDate(clock.toInt(), month, day), QTime(0, 0));
         }
         e.modified = when.isValid() ? when.toSecsSinceEpoch() : 0;
-        QByteArray path = line.mid(skipFields(line, 8));
+        QByteArray path = line.mid(f[at + 2].second + 1);
         if (e.symlink) {
             const int arrow = path.indexOf(" -> ");
             if (arrow >= 0)
                 path = path.left(arrow);
+        } else if (mode[0] == 'h') {
+            // "name link to target": the target is a member listed before,
+            // which settles where to cut when a name holds the words too.
+            static const QByteArray words(" link to ");
+            int cut = path.indexOf(words);
+            for (int i = cut; i >= 0; i = path.indexOf(words, i + 1))
+                if (printed.contains(path.mid(i + words.size()))) {
+                    cut = i;
+                    break;
+                }
+            if (cut >= 0)
+                path = path.left(cut);
         }
+        printed.insert(path);
         path = unescapeName(path);
         if (!cleanMemberPath(path, dropped))
             continue;
@@ -239,10 +274,10 @@ void ArchiveLister::start(const Location& archive, quint64 generation, const QBy
     if (!password.isEmpty()) {
         const sevenzip::Args args = sevenzip::listArgs(path);
         const QByteArray line = password + '\n';
-        child_.run(args.argv(), [this, generation](const Child::Result& r) {
+        child_.run(args.argv(), [this, generation, path](const Child::Result& r) {
             if (!r.spawned) {
                 Q_EMIT failed(generation, r.missing ? sevenzip::notInstalled() : r.error);
-            } else if (sevenzip::wrongPassword(r.out + r.err)) {
+            } else if (!r.ok && sevenzip::wrongPassword(r.err, path)) {
                 Q_EMIT passwordNeeded(generation, true);
             } else if (!r.ok) {
                 Q_EMIT failed(generation, r.why("7z"));
@@ -255,12 +290,12 @@ void ArchiveLister::start(const Location& archive, quint64 generation, const QBy
         return;
     }
     const char* argv[] = {"bsdtar", "-tvf", path.constData(), nullptr};
-    child_.run(argv, [this, generation](const Child::Result& r) {
+    child_.run(argv, [this, generation, path](const Child::Result& r) {
         if (!r.spawned) {
             Q_EMIT failed(generation, r.missing ? notInstalled() : r.error);
             return;
         }
-        if (!r.ok && sevenzip::saysEncrypted(r.err)) {
+        if (!r.ok && sevenzip::listingEncrypted(r.err, path)) {
             Q_EMIT passwordNeeded(generation, false);
             return;
         }

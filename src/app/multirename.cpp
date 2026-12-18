@@ -229,7 +229,7 @@ void MultiRenamePanel::runBatch(std::vector<std::pair<core::Location, QString>> 
         bool temporaries = false;  // phase one of a cycle
         size_t index = 0;
         int failures = 0;
-        QString firstNew;
+        core::Location firstNew;
     };
     auto st = std::make_shared<State>();
     st->moves = std::move(moves);
@@ -253,7 +253,7 @@ void MultiRenamePanel::runBatch(std::vector<std::pair<core::Location, QString>> 
                 Q_EMIT self->message(st->failures > 0
                                          ? tr("%1 failed").arg(counted(st->failures, tr("rename"), tr("renames")))
                                          : tr("%1 renamed").arg(counted(static_cast<qint64>(st->moves.size()), tr("item"), tr("items"))));
-                Q_EMIT self->renamed(st->firstNew.toUtf8());
+                Q_EMIT self->renamed(st->firstNew);
                 return;
             }
         }
@@ -272,8 +272,8 @@ void MultiRenamePanel::runBatch(std::vector<std::pair<core::Location, QString>> 
                                   st->moves[i].first = from.parent().child(actual);
                                   st->steps.emplace_back(from, st->moves[i].first);
                                   if (!st->temporaries) {
-                                      if (st->firstNew.isEmpty())
-                                          st->firstNew = QString::fromUtf8(actual);
+                                      if (!st->firstNew.isValid())
+                                          st->firstNew = st->moves[i].first;
                                       st->finals.emplace_back(st->moves[i].first, st->originals[i]);
                                   }
                               }

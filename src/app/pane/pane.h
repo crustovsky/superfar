@@ -34,7 +34,7 @@ public:
     int activeIndex() const;
     int tabCount() const;
     QList<Tab*> tabs() const;
-    Tab* newTab(const core::Location& dir);
+    Tab* newTab(const core::Location& dir, const QByteArray& cursor = QByteArray());  // cursor: the name it lands on
     Tab* newSearchTab(const core::Location& root, const QString& pattern);
     // Session: what to save, and how to come back.
     QList<Config::TabState> tabStates() const;
@@ -66,6 +66,9 @@ public:
     void openPack(const core::Location& other);
     bool hasOverlay() const { return overlay_ != nullptr; }
     // A job changed what the properties panel shows: it reads again.
+    // The properties panel for these items, wherever they are: the
+    // marked ones on Alt+F2, the ones another program names over D-Bus.
+    void showProperties(const std::vector<core::Location>& items);
     void refreshProperties();
     // Syntax colours were switched: the viewer follows.
     void rehighlight();

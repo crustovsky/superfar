@@ -89,22 +89,31 @@ Tab::Tab(const Services& services, QWidget* parent)
 void Tab::navigate(const core::Location& dir)
 {
     if (locked_ && location_.isValid() && dir != location_) {
-        Q_EMIT openInNewTab(dir);
+        // Where the cursor was to go (the folder just left, on the way up)
+        // goes with the navigation, and does not wait here for a later load.
+        Q_EMIT openInNewTab(dir, std::exchange(cursorName_, QByteArray()));
         return;
     }
     stashMarks();
     pendingMarks_.clear();
     load(dir);
-    if (location_.isValid())
-        Q_EMIT navigated(location_);
+    visiting_ = location_.isValid();  // told once it is there: a typed path may not exist
 }
 
 void Tab::reload()
 {
-    pendingMarks_ = model_->markedNames();
-    cursorName_ = currentName();
-    cursorRow_ = view_->currentIndex().row();
-    scrollValue_ = view_->verticalScrollBar()->value();
+    if (loading_) {
+        // The rows were just thrown away for the load that is running, and
+        // what it is to restore is all there is of the cursor and the
+        // marks: saving again would save nothing over it. Only what was
+        // done to the rows that have come since is added.
+        keepWhatWasDone();
+    } else {
+        pendingMarks_ = model_->markedNames();
+        cursorName_ = currentName();
+        cursorRow_ = view_->currentIndex().row();
+        scrollValue_ = view_->verticalScrollBar()->value();
+    }
     if (!search_.isEmpty())
         search(location_, search_);
     else if (isArchive())
@@ -113,42 +122,14 @@ void Tab::reload()
         load(location_);
 }
 
-void Tab::search(const core::Location& root, const QString& pattern)
-{
-    if (!root.isValid() || pattern.isEmpty())
-        return;
-    ++generation_;
-    listing_->cancel();
-    monitor_->stop();
-    location_ = root;
-    search_ = pattern;
-    spaceText_.clear();
-    model_->setFilter(QString());
-    model_->reset(root);
-    finder_->start(root, pattern, generation_);
-    Q_EMIT locationChanged(location_);
-    Q_EMIT statusChanged(tr("Searching for %1").arg(pattern), QString());
-}
-
-void Tab::onSearchFinished(quint64 generation, quint64 scanned)
-{
-    if (generation != generation_)
-        return;
-    keepWhatWasDone();
-    model_->finishLoad();
-    restoreMarks();
-    placeCursor();
-    Q_EMIT statusChanged(tr("%1 for %2, %3 scanned").arg(counted(model_->rowCount(), tr("match"), tr("matches")), search_,
-                                                             counted(static_cast<qint64>(scanned), tr("entry"), tr("entries"))),
-                         QString());
-    Q_EMIT loaded();
-}
-
 void Tab::reloadWithCursor(const QByteArray& name)
 {
     pendingMarks_ = model_->markedNames();
     cursorName_ = name;
-    load(location_);
+    if (!search_.isEmpty())
+        search(location_, search_);  // the results again, not the root's own entries
+    else
+        load(location_);
 }
 
 bool Tab::monitoring() const
@@ -191,30 +172,35 @@ void Tab::setFilter(const QString& text)
 
 void Tab::rename(const QByteArray& name, const QString& newName)
 {
-    const core::Location dir = location_;
+    // A row of a Find tab is a path below the root: the item is renamed in
+    // its own folder, and stays the row it was.
+    const core::Location shown = location_;
+    const core::Location item = shown.descendant(name);
+    const core::Location dir = item.parent();
+    const QByteArray below = name.left(name.lastIndexOf('/') + 1);
     QPointer<Tab> guard(this);
-    core::renameEntry(dir.child(name), newName,
-                      [guard, dir, name, newName](const QString& error, const QByteArray& actual, const QString& display) {
+    core::renameEntry(item, newName,
+                      [guard, shown, item, dir, below, name, newName](const QString& error, const QByteArray& actual, const QString& display) {
         if (!guard)
             return;
         if (!error.isEmpty()) {
             if (core::admin::offerFor(dir))
-                Q_EMIT guard->adminRenameNeeded(dir.child(name), newName, error);
+                Q_EMIT guard->adminRenameNeeded(item, newName, error);
             else
                 Q_EMIT guard->message(error);
             return;
         }
-        Q_EMIT guard->undoable(tr("rename of %1").arg(dir.child(name).displayName()),
-                               core::UndoItem::moved(dir.child(name), dir.child(actual), dir.isNative()));
-        if (guard->location_ != dir)
+        Q_EMIT guard->undoable(tr("rename of %1").arg(item.displayName()),
+                               core::UndoItem::moved(item, dir.child(actual), dir.isNative()));
+        if (guard->location_ != shown)
             return;
         // While a neighbouring row is being edited a reload would close
         // its editor; the entry changes in place and the reload waits.
         if (guard->view_->isEditing()) {
-            guard->model_->renameInPlace(name, actual, display);
+            guard->model_->renameInPlace(name, below + actual, display);
             guard->dirty_ = true;
         } else {
-            guard->reloadWithCursor(actual);
+            guard->reloadWithCursor(below + actual);
         }
     });
 }
@@ -227,6 +213,8 @@ void Tab::setCurrent(bool current)
     if (current && dirty_) {
         dirty_ = false;
         reload();
+    } else if (current) {
+        model_->resumeWork();  // counts an order reads, cancelled when the tab was left
     }
 }
 
@@ -235,6 +223,9 @@ void Tab::load(const core::Location& dir)
     if (!dir.isValid())
         return;
     ++generation_;
+    // The same folder again (a reload) keeps the quick filter: what was
+    // typed to narrow the list is not undone by a file that came or went.
+    const bool again = dir == location_ && search_.isEmpty() && !isArchive();
     finder_->cancel();
     search_.clear();
     lister_->cancel();
@@ -246,8 +237,10 @@ void Tab::load(const core::Location& dir)
     monitor_->stop();
     location_ = dir;
     spaceText_.clear();
-    model_->setFilter(QString());
+    if (!again)
+        model_->setFilter(QString());
     model_->reset(dir);
+    loading_ = true;
     listing_->start(dir, generation_);
     Q_EMIT locationChanged(location_);
     Q_EMIT statusChanged(tr("Loading"), QString());
@@ -310,10 +303,15 @@ void Tab::setThumbnails(bool on)
         Q_EMIT message(tr("No thumbnailer on the session bus: install tumbler"));
         return;
     }
-    cursorName_ = currentName();
+    // As in applySort: before the first load there is no cursor to keep,
+    // and the name the session asked for must survive until it ends.
+    const bool loaded = model_->rowCount() > 0;
+    if (loaded)
+        cursorName_ = currentName();
     model_->setThumbnails(on);
     view_->setThumbnailRows(on);
-    placeCursor();
+    if (loaded)
+        placeCursor();
 }
 
 core::SortBy Tab::sortBy() const
@@ -383,7 +381,9 @@ void Tab::onFinished(quint64 generation)
     if (generation != generation_)
         return;
     keepWhatWasDone();
+    loading_ = false;
     model_->finishLoad();
+    showCursorTarget();
     restoreMarks();
     placeCursor();
     updateStatus();
@@ -391,6 +391,8 @@ void Tab::onFinished(quint64 generation)
     monitor_->watch(location_, listing_->stamp());
     if (benchReporter_)
         bench::mark("loaded");
+    if (std::exchange(visiting_, false))
+        Q_EMIT navigated(location_);
     Q_EMIT loaded();
 }
 
@@ -398,7 +400,11 @@ void Tab::onFailed(quint64 generation, const QString& error, core::ListFailure w
 {
     if (generation != generation_)
         return;
+    loading_ = false;
+    // Not a visit, wherever the tab ends up instead; an archive is one.
+    const bool visiting = std::exchange(visiting_, false);
     if (why == core::ListFailure::NotDirectory && core::isArchiveName(location_.basename())) {
+        visiting_ = visiting;
         enterArchive(location_);
         return;
     }
@@ -509,8 +515,8 @@ void Tab::aboutToRemove(const std::vector<core::Location>& items)
         return;
     QSet<QByteArray> going;
     for (const core::Location& item : items)
-        if (item.parent() == location_)
-            going.insert(item.basename());
+        if (const QByteArray name = nameOf(item); !name.isEmpty())
+            going.insert(name);
     if (!going.contains(model_->entryAt(cursor).name))
         return;
     const int rows = model_->rowCount();
@@ -520,6 +526,14 @@ void Tab::aboutToRemove(const std::vector<core::Location>& items)
     for (int row = cursor - 1; row >= 0 && landingName_.isEmpty(); --row)
         if (!going.contains(model_->entryAt(row).name))
             landingName_ = model_->entryAt(row).name;
+}
+
+// A load that was told where the cursor goes (the folder just made, the
+// archive just packed) shows that item: a filter that hides it gives way.
+void Tab::showCursorTarget()
+{
+    if (!cursorName_.isEmpty() && model_->filteredOut(cursorName_))
+        model_->setFilter(QString());
 }
 
 void Tab::placeCursor()

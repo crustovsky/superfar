@@ -2,6 +2,7 @@
 
 #include "core/gobject.h"
 
+#include <algorithm>
 #include <cerrno>
 
 #include <sys/mman.h>
@@ -50,36 +51,100 @@ void leaveTerminal(GSubprocessLauncher* launcher)
     g_subprocess_launcher_set_child_setup(launcher, [](gpointer) { ::setsid(); }, nullptr, nullptr);
 }
 
+// One run: both streams read in pieces, so that the limit is seen while
+// the program still writes, and the exit waited for. It lives until all
+// three have ended, which a cancel only hurries.
 struct Child::Call {
     Child* self;
-    // Its own reference: once cancelled, self has moved on or is gone
-    // and must not be touched.
+    // Their own references: once cancelled, self has moved on or is
+    // gone and must not be touched.
     GPtr<GCancellable> cancellable;
+    GPtr<GSubprocess> process;
     std::function<void(const Result&)> done;
+    qint64 limit;
+    Result r;
+    bool failed = false;
+    int pending = 3;  // stdout, stderr, the exit
 
-    static void onDone(GObject* source, GAsyncResult* result, gpointer data)
+    void start()
     {
-        std::unique_ptr<Call> call(static_cast<Call*>(data));
+        read(g_subprocess_get_stdout_pipe(process.get()), &onOut);
+        read(g_subprocess_get_stderr_pipe(process.get()), &onErr);
+        g_subprocess_wait_async(process.get(), cancellable.get(), &onExit, this);
+    }
+
+    void read(GInputStream* stream, GAsyncReadyCallback then)
+    {
+        g_input_stream_read_bytes_async(stream, 64 * 1024, G_PRIORITY_DEFAULT, cancellable.get(), then, this);
+    }
+
+    static void onOut(GObject* source, GAsyncResult* result, gpointer data)
+    {
+        auto* call = static_cast<Call*>(data);
+        if (call->took(G_INPUT_STREAM(source), result, call->r.out))
+            call->read(G_INPUT_STREAM(source), &onOut);
+    }
+
+    static void onErr(GObject* source, GAsyncResult* result, gpointer data)
+    {
+        auto* call = static_cast<Call*>(data);
+        if (call->took(G_INPUT_STREAM(source), result, call->r.err))
+            call->read(G_INPUT_STREAM(source), &onErr);
+    }
+
+    static void onExit(GObject* source, GAsyncResult* result, gpointer data)
+    {
         GError* error = nullptr;
-        GBytes* out = nullptr;
-        GBytes* err = nullptr;
-        g_subprocess_communicate_finish(G_SUBPROCESS(source), result, &out, &err, &error);
+        g_subprocess_wait_finish(G_SUBPROCESS(source), result, &error);
+        static_cast<Call*>(data)->ended(error);
+    }
+
+    // True when there may be more to read. May delete this when not.
+    bool took(GInputStream* stream, GAsyncResult* result, QByteArray& to)
+    {
+        GError* error = nullptr;
+        GBytes* bytes = g_input_stream_read_bytes_finish(stream, result, &error);
+        gsize n = 0;
+        const char* data = bytes ? static_cast<const char*>(g_bytes_get_data(bytes, &n)) : nullptr;
+        if (n > 0 && !r.overflow) {
+            const qint64 room = limit < 0 ? static_cast<qint64>(n) : limit - to.size();
+            to.append(data, static_cast<qsizetype>(std::min(static_cast<qint64>(n), room)));
+            if (static_cast<qint64>(n) > room) {
+                // Killed, and read on to the end its pipes now reach.
+                r.overflow = true;
+                g_subprocess_force_exit(process.get());
+            }
+        }
+        if (bytes)
+            g_bytes_unref(bytes);
+        if (n > 0)
+            return true;
+        ended(error);
+        return false;
+    }
+
+    void ended(GError* error)
+    {
         GErrorPtr gerr(error);
-        Result r;
-        r.out = takeBytes(out);
-        r.err = takeBytes(err);
-        if (g_cancellable_is_cancelled(call->cancellable.get()))
+        if (gerr && !failed) {
+            failed = true;
+            r.error = errorMessage(gerr.get());
+        }
+        if (--pending > 0)
+            return;
+        std::unique_ptr<Call> owner(this);
+        if (g_cancellable_is_cancelled(cancellable.get()))
             return;
         // The child is done: nothing to kill later.
-        Child* self = call->self;
         g_object_unref(self->process_);
         g_object_unref(self->cancellable_);
         self->process_ = nullptr;
         self->cancellable_ = nullptr;
         r.spawned = true;
-        r.ok = !gerr && g_subprocess_get_successful(G_SUBPROCESS(source));
-        r.error = errorMessage(gerr.get());
-        call->done(r);  // may destroy self
+        r.ok = !failed && !r.overflow && g_subprocess_get_successful(process.get());
+        if (r.overflow)
+            r.error = QStringLiteral("it wrote more than %1 bytes and was stopped").arg(limit);
+        done(r);  // may destroy self
     }
 };
 
@@ -125,8 +190,9 @@ void Child::run(const char* const* argv, std::function<void(const Result&)> done
     }
     process_ = process;
     cancellable_ = g_cancellable_new();
-    auto* call = new Call{this, GPtr<GCancellable>(G_CANCELLABLE(g_object_ref(cancellable_))), std::move(done)};
-    g_subprocess_communicate_async(process, nullptr, cancellable_, &Call::onDone, call);
+    auto* call = new Call{this, GPtr<GCancellable>(G_CANCELLABLE(g_object_ref(cancellable_))),
+                          GPtr<GSubprocess>(G_SUBPROCESS(g_object_ref(process))), std::move(done), limit_, {}};
+    call->start();
 }
 
 Child::Result Child::runBlocking(const char* const* argv, GCancellable* cancellable, const QByteArray* input)

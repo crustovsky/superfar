@@ -71,11 +71,21 @@ void MainWindow::showItem(const core::Location& item)
 {
     const core::Location parent = item.parent();
     if (parent.isValid()) {
+        // The name first: a locked tab hands the navigation to a new
+        // tab, and the name must go with it, not stay behind.
         Tab* tab = active_->activeTab();
-        tab->navigate(parent);
         tab->setCursorOnLoad(item.basename());
+        tab->navigate(parent);
     }
     raiseWindow();
+}
+
+void MainWindow::showItemProperties(const std::vector<core::Location>& items)
+{
+    if (items.empty())
+        return;
+    showItem(items.front());  // the list behind the panel shows where they are
+    active_->showProperties(items);
 }
 
 void MainWindow::raiseWindow()

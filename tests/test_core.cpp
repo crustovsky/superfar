@@ -18,6 +18,7 @@
 #include "core/reader.h"
 #include "core/rename.h"
 #include "core/thumbnails.h"
+#include <QtEndian>
 #include "core/unixattrs.h"
 #include "core/video.h"
 #include "core/location.h"
@@ -38,6 +39,7 @@
 #include <csignal>
 #include <memory>
 #include <sys/stat.h>
+#include <clocale>
 #include <unistd.h>
 #include <utime.h>
 
@@ -81,6 +83,7 @@ private Q_SLOTS:
     void metadata();
     void dirSizeCount();
     void dirSizeWalk();
+    void dirSizeOfALinkAndStaleTotals();
     void dirSizeCancel();
     void dirSizeQuitDuringAWalk();
     void readerWindows();
@@ -91,14 +94,19 @@ private Q_SLOTS:
     void bookmarks();
     void mountsAndTrash();
     void findInTree();
+    void findStaysOnTheRootsDevice();
     void bookmarkToggle();
     void thumbnails();
+    void staleThumbnails();
     void renameRules();
     void compareTrees();
     void archiveListing();
+    void passwordQuestionIsTheToolsOwn();
     void sevenZipListing();
     void childInput();
     void pdfPages();
+    void namesThatLookLikeOptions();
+    void finishedMountsAreLetGo();
     void videoFrames();
     void audioProbeAndPlay();
     void childRuns();
@@ -114,7 +122,7 @@ namespace {
 
 // Asks the pool for one folder and returns the complete result.
 core::DirSize sizeOf(core::DirSizePool& pool, const core::Location& dir, const QByteArray& name,
-                     bool recursive, int* partials = nullptr)
+                     bool recursive, int* partials = nullptr, bool fresh = false)
 {
     core::DirSizer sizer(&pool);
     core::DirSize got;
@@ -130,7 +138,7 @@ core::DirSize sizeOf(core::DirSizePool& pool, const core::Location& dir, const Q
                              ++*partials;
                          }
                      });
-    sizer.request(dir, name, 5, recursive);
+    sizer.request(dir, name, 5, recursive, fresh);
     while (!done)
         QTest::qWait(5);
     return got;
@@ -240,18 +248,34 @@ void CoreTest::naturalSort()
         core::computeSortKey(e);
         return e;
     };
-    std::vector<core::Entry> v = {make("b"), make("a10"), make("a2"), make("Z", true), make("a1"), make("c", true)};
+    // Folders first and numbers by their value: so in any locale.
+    std::vector<core::Entry> v = {make("b"), make("a10"), make("a2"), make("z", true), make("a1"), make("c", true)};
     core::sortByName(v);
     QStringList names;
     for (const auto& e : v)
         names << e.display;
-    QCOMPARE(names, QStringList({"c", "Z", "a1", "a2", "a10", "b"}));
+    QCOMPARE(names, QStringList({"c", "z", "a1", "a2", "a10", "b"}));
 
     core::sortByName(v, false);
     names.clear();
     for (const auto& e : v)
         names << e.display;
-    QCOMPARE(names, QStringList({"Z", "c", "b", "a10", "a2", "a1"}));
+    QCOMPARE(names, QStringList({"z", "c", "b", "a10", "a2", "a1"}));
+
+    // Where a capital goes is the locale's own business: by value in C,
+    // beside its small letter in a language. Checked in one that is
+    // known, where the system has it; a package may be built where it
+    // has not (#169).
+    const QByteArray before = setlocale(LC_COLLATE, nullptr);
+    if (!setlocale(LC_COLLATE, "en_US.UTF-8"))
+        QSKIP("no en_US.UTF-8 locale here: the place of capitals is not checked");
+    v = {make("b"), make("Z"), make("a"), make("C")};
+    core::sortByName(v);
+    setlocale(LC_COLLATE, before.constData());
+    names.clear();
+    for (const auto& e : v)
+        names << e.display;
+    QCOMPARE(names, QStringList({"a", "b", "C", "Z"}));
 }
 
 void CoreTest::sortByColumns()
@@ -406,6 +430,48 @@ void CoreTest::dirSizeWalk()
     const core::DirSize after = sizeOf(pool, dir, "top", true);
     QCOMPARE(after.bytes, walk.bytes + 9);
     QCOMPARE(after.direct, 5u);
+}
+
+void CoreTest::dirSizeOfALinkAndStaleTotals()
+{
+    // A row that is a link to a folder was walked through the link
+    // (rule 9) and cached under the link's own inode and time, which
+    // never change (#164).
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString d = tmp.path();
+    QVERIFY(QDir(d).mkpath("real/sub/deep"));
+    touch(d + "/real/a", QByteArray(100, 'a'));
+    touch(d + "/real/sub/b", QByteArray(200, 'b'));
+    QVERIFY(QFile::link("real", d + "/link"));
+    QVERIFY(QFile::link("nowhere", d + "/broken"));
+    const core::Location dir = core::Location::fromPath(QFile::encodeName(d));
+    core::DirSizePool pool;
+
+    core::DirSize link = sizeOf(pool, dir, "link", true);
+    QVERIFY(link.ok && link.link);
+    QVERIFY(!link.recursive);  // counted, not walked
+    QCOMPARE(link.direct, 2u);
+    QCOMPARE(link.bytes, 0u);
+    // The target changes; the link itself does not.
+    touch(d + "/real/new", QByteArray(9, 'n'));
+    link = sizeOf(pool, dir, "link", false);
+    QCOMPARE(link.direct, 3u);
+    QVERIFY(link.link);
+    // The same folder by its own name is not a link, cached or not.
+    const core::DirSize real = sizeOf(pool, dir, "real", false);
+    QCOMPARE(real.direct, 3u);
+    QVERIFY(!real.link);
+    QVERIFY(!sizeOf(pool, dir, "broken", true).ok);
+
+    // A total is cached by the root's mtime, which a change two levels
+    // down leaves alone: one asked for afresh is walked again.
+    const core::DirSize before = sizeOf(pool, dir, "real", true);
+    QCOMPARE(before.bytes, 309u);
+    touch(d + "/real/sub/deep/c", QByteArray(50, 'c'));
+    QCOMPARE(sizeOf(pool, dir, "real", true).bytes, 309u);  // as cached: for a listing that came by itself
+    QCOMPARE(sizeOf(pool, dir, "real", true, nullptr, true).bytes, 359u);
+    QCOMPARE(sizeOf(pool, dir, "real", true).bytes, 359u);  // and the cache has the new one
 }
 
 void CoreTest::dirSizeCancel()
@@ -680,6 +746,51 @@ void CoreTest::findInTree()
     finder.cancel();
     QTest::qWait(50);
     QVERIFY(fin.isEmpty());
+}
+
+// #152: the filesystem to stay on is the root's, not the first subfolder's.
+void CoreTest::findStaysOnTheRootsDevice()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString d = tmp.path();
+    QVERIFY(QDir(d).mkpath("mnt/inner"));
+    QVERIFY(QDir(d).mkpath("own/deep"));
+    QVERIFY(QDir(d).mkpath("other"));
+    touch(d + "/top.txt");
+    touch(d + "/mnt/away.txt");
+    touch(d + "/mnt/inner/away.txt");
+    touch(d + "/own/here.txt");
+    touch(d + "/own/deep/here.txt");
+    touch(d + "/other/here.txt");
+    const core::Location root = core::Location::fromPath(QFile::encodeName(d));
+
+    auto search = [&](core::Finder::DeviceOf deviceOf) {
+        core::Finder finder;
+        finder.setDeviceOf(std::move(deviceOf));
+        QStringList names;
+        bool done = false;
+        connect(&finder, &core::Finder::matches, [&](quint64, std::vector<core::Entry> e) {
+            for (const auto& entry : e)
+                names << entry.display;
+        });
+        connect(&finder, &core::Finder::finished, [&] { done = true; });
+        finder.start(root, QStringLiteral(".txt"), 1);
+        while (!done)
+            QTest::qWait(5);
+        names.sort();
+        return names;
+    };
+
+    // One subfolder is a mount point: it is skipped, whichever comes first.
+    QCOMPARE(search([](const QByteArray& rel, quint32 real) { return rel.startsWith("mnt") ? real + 1 : real; }),
+             QStringList({"other/here.txt", "own/deep/here.txt", "own/here.txt", "top.txt"}));
+    // Every subfolder is on one device that is not the root's: none is
+    // entered, where the first one used to say which device is "the root's".
+    QCOMPARE(search([](const QByteArray& rel, quint32 real) { return rel.isEmpty() ? real : real + 1; }),
+             QStringList({"top.txt"}));
+    // No hook: all of it is one filesystem.
+    QCOMPARE(search(nullptr).size(), 6);
 }
 
 void CoreTest::bookmarkToggle()
@@ -1233,6 +1344,59 @@ void CoreTest::thumbnails()
     QFile::remove(got);
 }
 
+void CoreTest::staleThumbnails()
+{
+    // A cached picture was used whenever it existed: an image edited or
+    // replaced under its name kept the old one (#166).
+    using core::Thumbnailer;
+    auto chunk = [](const QByteArray& type, const QByteArray& data) {
+        QByteArray out(4, '\0');
+        qToBigEndian<quint32>(static_cast<quint32>(data.size()), out.data());
+        return out + type + data + QByteArray(4, 'c');  // the checksum is not read
+    };
+    const QByteArray signature("\x89PNG\r\n\x1a\n", 8);
+    auto png = [&](const QByteArray& texts) {
+        return signature + chunk("IHDR", QByteArray(13, '\0')) + texts + chunk("IDAT", QByteArray(40000, 'x')) + chunk("IEND", {});
+    };
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString file = tmp.path() + "/t.png";
+    auto made = [&](const QByteArray& content) {
+        touch(file, content);
+        return Thumbnailer::madeFrom(file);
+    };
+    const QByteArray uri = chunk("tEXt", QByteArray("Thumb::URI\0file:///x/Thumb::MTime", 34));
+    QCOMPARE(made(png(uri + chunk("tEXt", QByteArray("Thumb::MTime\0" "1700000000", 23)))), 1700000000);
+    QCOMPARE(made(png(chunk("pHYs", QByteArray(9, '\0')) + chunk("tEXt", QByteArray("Thumb::MTime\0" "5", 14)) + uri)), 5);
+    QCOMPARE(made(png(uri)), -1);
+    QCOMPARE(made(png(chunk("tEXt", QByteArray("Thumb::MTime\0" "soon", 17)))), -1);
+    // Not a PNG, cut short, a length that points nowhere, the text after
+    // the picture: it does not say, and nothing more is read.
+    QCOMPARE(made("Thumb::MTime"), -1);
+    QCOMPARE(made(png(uri).left(40)), -1);
+    QCOMPARE(made(signature + QByteArray("\xff\xff\xff\xff" "tEXt" "Thumb::MTime\0" "7", 22)), -1);
+    QCOMPARE(made(signature + chunk("IDAT", "x") + chunk("tEXt", QByteArray("Thumb::MTime\0" "7", 14))), -1);
+    QCOMPARE(Thumbnailer::madeFrom(tmp.path() + "/none.png"), -1);
+
+    // In the cache: a picture of the file as it is now is a hit, one of
+    // another time is asked for again, one that does not say is a hit.
+    const QString item = QStringLiteral("file:///nowhere/superfar-test-%1.jpg").arg(QCoreApplication::applicationPid());
+    const QString cached = Thumbnailer::cachedPath(item, Thumbnailer::Flavor::Normal);
+    QVERIFY(QDir().mkpath(QFileInfo(cached).absolutePath()));
+    struct Remove {
+        QString path;
+        ~Remove() { QFile::remove(path); }
+    } remove{cached};
+    Thumbnailer thumbs;
+    const QString type = QStringLiteral("image/jpeg");
+    touch(cached, png(chunk("tEXt", QByteArray("Thumb::MTime\0" "1700000000", 23))));
+    QCOMPARE(thumbs.request(item, type, Thumbnailer::Flavor::Normal, 1700000000), cached);
+    QCOMPARE(thumbs.request(item, type, Thumbnailer::Flavor::Normal), cached);  // the time is not known
+    QVERIFY(thumbs.request(item, type, Thumbnailer::Flavor::Normal, 1700000001).isEmpty());
+    touch(cached, png(uri));
+    QCOMPARE(thumbs.request(item, type, Thumbnailer::Flavor::Normal, 1700000001), cached);
+}
+
 void CoreTest::renameRules()
 {
     using core::RenameRule;
@@ -1443,6 +1607,66 @@ void CoreTest::childInput()
     QCOMPARE(core::Child::runBlocking(reads, nullptr, &large).out, large);
 }
 
+void CoreTest::passwordQuestionIsTheToolsOwn()
+{
+    // Whether to ask for a password was read from text an archive can
+    // choose: its member names, its own name (#163).
+    using namespace core::sevenzip;
+    QVERIFY(wrongPassword("\nERROR: /t/names.7z : Cannot open encrypted archive. Wrong password?\n\n", "/t/names.7z"));
+    QVERIFY(wrongPassword("ERROR: /t/names.7z\nCannot open encrypted archive. Wrong password?\n", "/t/names.7z"));
+    QVERIFY(!wrongPassword("ERROR: /t/Wrong password? : Cannot open the file as archive\n", "/t/Wrong password?"));
+    QVERIFY(!wrongPassword("ERROR: /t/Wrong password?\nCannot open the file as archive\n", "/t/Wrong password?"));
+    QVERIFY(!wrongPassword("Path = Wrong password?\n", "/t/names.7z"));
+    QVERIFY(listingEncrypted("bsdtar: The archive header is encrypted, but currently not supported\n", "/t/a.7z"));
+    QVERIFY(!listingEncrypted("bsdtar: Error opening archive: Failed to open '/t/encrypted.zip'\n", "/t/encrypted.zip"));
+    QVERIFY(!listingEncrypted("encrypted, says a line that is not bsdtar's\n", "/t/a.zip"));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    enum { Listed, Failed, Asked, AskedAgain };
+    auto list = [&](const QString& file, const QByteArray& password, int* members = nullptr) {
+        core::ArchiveLister lister;
+        int outcome = -1;
+        connect(&lister, &core::ArchiveLister::listed, [&](quint64, const std::vector<core::ArchiveEntry>& entries) {
+            if (members)
+                *members = static_cast<int>(entries.size());
+            outcome = Listed;
+        });
+        connect(&lister, &core::ArchiveLister::failed, [&] { outcome = Failed; });
+        connect(&lister, &core::ArchiveLister::passwordNeeded, [&](quint64, bool again) { outcome = again ? AskedAgain : Asked; });
+        lister.start(core::Location::fromPath(QFile::encodeName(file)), 1, password);
+        [&] { QTRY_VERIFY(outcome >= 0); }();
+        return outcome;
+    };
+
+    // A file that cannot be read is an error, whatever it is called.
+    const QString closed = tmp.path() + "/encrypted.zip";
+    touch(closed);
+    QVERIFY(QFile::setPermissions(closed, QFileDevice::Permissions()));
+    if (::geteuid() != 0)
+        QCOMPARE(list(closed, {}), int(Failed));
+
+    // Names encrypted, and one of them is 7z's message: the right
+    // password lists it, where it used to ask again for ever.
+    if (!installed())
+        QSKIP("7z not available");
+    QVERIFY(QDir(tmp.path()).mkpath("in"));
+    touch(tmp.path() + "/in/Wrong password?");
+    touch(tmp.path() + "/in/encrypted.txt");
+    const QString archive = tmp.path() + "/names.7z";
+    QProcess pack;
+    pack.setWorkingDirectory(tmp.path() + "/in");
+    pack.setStandardOutputFile(QProcess::nullDevice());
+    pack.start(QStringLiteral("7z"), {QStringLiteral("a"), QStringLiteral("-mhe=on"), QStringLiteral("-psecret"), archive, QStringLiteral(".")});
+    QVERIFY(pack.waitForFinished(20000));
+    QCOMPARE(pack.exitCode(), 0);
+    QCOMPARE(list(archive, {}), int(Asked));
+    QCOMPARE(list(archive, "wrong"), int(AskedAgain));
+    int members = 0;
+    QCOMPARE(list(archive, "secret", &members), int(Listed));
+    QCOMPARE(members, 2);
+}
+
 void CoreTest::archiveListing()
 {
     const QByteArray sample =
@@ -1461,6 +1685,34 @@ void CoreTest::archiveListing()
     QVERIFY(entries[3].symlink);
     QCOMPARE(entries[3].path, QByteArray("src/link"));
     QCOMPARE(QDateTime::fromSecsSinceEpoch(entries[3].modified).date(), QDate(2021, 1, 5));
+
+    // As bsdtar printed them (#162): an owner and a group of two words
+    // (every line was skipped, the archive opened empty), a hard link
+    // (it was named "a.txt link to b.txt"), names that begin with a
+    // space, and names that hold the words a link is cut at.
+    const auto odd = core::parseArchiveListing(
+        "drwxr-xr-x  0 domain users domain users 0 Dec 18 11:54 ./\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec 18 11:54 ./a link to b\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec 18 11:54 ./ lead.txt\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec  8  2024  top lead.txt\n"
+        "lrwxrwxrwx  0 domain users domain users 0 Dec 18 11:54 ./s.txt -> a.txt\n"
+        "-rw-r--r--  0 domain users domain users 3 Dec 18 11:54 ./b.txt\n"
+        "hrw-r--r--  0 domain users domain users 0 Dec 18 11:54 ./a.txt link to ./b.txt\n"
+        "hrw-r--r--  0 domain users domain users 0 Dec 18 11:54 ./c link to d link to ./a link to b\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec 18 11:54 ./d/x -> y\n"
+        "-rw-r--r--  0 1000   1000        7 Jan  1 00:00 Dec 18 11:54 odd name\n"
+        "brw-rw----  0 root   disk      8,1 Dec 18 11:54 dev/sda1\n"
+        "-rw-r--r--  0 a b c d e f g h i j k l m n o p q r s t u v w x y z 1 Dec 18 11:54 lost\n", 2026);
+    QList<QByteArray> names;
+    for (const auto& e : odd)
+        names << e.path;
+    QCOMPARE(names, QList<QByteArray>({"a link to b", " lead.txt", " top lead.txt", "s.txt", "b.txt", "a.txt", "c link to d",
+                                       "d/x -> y", "Dec 18 11:54 odd name", "dev/sda1"}));
+    QCOMPARE(odd[0].size, 2u);
+    QCOMPARE(QDateTime::fromSecsSinceEpoch(odd[2].modified).date(), QDate(2024, 12, 8));
+    QVERIFY(odd[3].symlink);
+    QCOMPARE(odd[8].size, 7u);
+    QCOMPARE(QDateTime::fromSecsSinceEpoch(odd[8].modified).date().month(), 1);
 
     // What the preview says: everything under one folder, with the
     // folders a path implies counted once.
@@ -1537,6 +1789,28 @@ void CoreTest::archiveListing()
     QCOMPARE(out.readAll(), QByteArray("world!"));
 }
 
+void CoreTest::namesThatLookLikeOptions()
+{
+    // Quotes do not stop a program from reading -rf as options (#174).
+    QCOMPARE(core::shellQuoteName("-rf"), QByteArray("'./-rf'"));
+    QCOMPARE(core::shellQuoteName("--help me.txt"), QByteArray("'./--help me.txt'"));
+    QCOMPARE(core::shellQuoteName("plain.txt"), QByteArray("'plain.txt'"));
+    QCOMPARE(core::shellQuoteName("a-b"), QByteArray("'a-b'"));
+}
+
+void CoreTest::finishedMountsAreLetGo()
+{
+    // One GMountOperation per mount or unmount stayed for the life of
+    // the window (#174). A local folder has no volume to mount: the
+    // call ends at once, with an error, and nothing is kept for it.
+    core::Mounts mounts;
+    int ended = 0;
+    for (int i = 0; i < 5; ++i)
+        mounts.mountLocation(core::Location::fromPath(QDir::tempPath().toLocal8Bit()), [&](const QString&) { ++ended; });
+    QTRY_COMPARE(ended, 5);
+    QCOMPARE(mounts.operationsInFlight(), 0u);
+}
+
 void CoreTest::pdfPages()
 {
     const QByteArray info =
@@ -1578,7 +1852,7 @@ void CoreTest::pdfPages()
     bool done = false, missing = false;
     connect(&renderer, &core::PageRenderer::infoReady, [&](quint64, core::PdfInfo i) { got = i; done = true; });
     connect(&renderer, &core::PageRenderer::rendered,
-            [&](quint64, int p, double, core::Raster raster) { pageNumber = p; page = raster; done = true; });
+            [&](quint64, int p, QSize, core::Raster raster) { pageNumber = p; page = raster; done = true; });
     connect(&renderer, &core::PageRenderer::failed, [&](quint64, const QString& m, bool notInstalled) {
         missing = notInstalled;
         done = true;
@@ -1593,7 +1867,7 @@ void CoreTest::pdfPages()
     QCOMPARE(got.pages, 3);
     QCOMPARE(got.widthPt, 612.0);
     done = false;
-    renderer.render(pdf, 2, core::fitDpi(got.widthPt, got.heightPt, 306, 1000), 1);
+    renderer.render(pdf, 2, QSize(306, 1000), 1);
     while (!done)
         QTest::qWait(5);
     QCOMPARE(pageNumber, 2);

@@ -2,9 +2,12 @@
 
 #include "core/match.h"
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QVersionNumber>
 #include <algorithm>
 
 namespace {
@@ -81,6 +84,75 @@ QStringList names(const QVariant& value)
             if (!name.trimmed().isEmpty())
                 out << name.trimmed();
     return out;
+}
+
+// A value as a line of the file holds it: bare when it is one plain key,
+// quoted otherwise (a semicolon starts a comment, a comma a list).
+QByteArray iniValue(const QString& value)
+{
+    const bool plain = std::ranges::all_of(value, [](QChar c) {
+        return c.unicode() < 128 && (c.isLetterOrNumber() || c == QLatin1Char('+') || c == QLatin1Char('-') || c == QLatin1Char('_'));
+    });
+    if (plain)
+        return value.toLatin1();
+    QByteArray text = value.toUtf8();
+    text.replace('\\', "\\\\");
+    text.replace('"', "\\\"");
+    return '"' + text + '"';
+}
+
+// The config is the user's file: lines are added to [keys] and values of
+// [keys] lines replaced in its text, and every other byte stays (comments,
+// order, sections QSettings would rename). False when it cannot be written.
+bool editKeys(const QString& path, const QList<QPair<QString, QString>>& add, const QHash<QString, QString>& replace)
+{
+    QByteArray text;
+    if (QFile file(path); file.open(QIODevice::ReadOnly))
+        text = file.readAll();
+    QList<QByteArray> lines;
+    if (text.isEmpty())
+        lines = {"; superfar: Command=Key, or Command=\"Key;Key\" for several; an empty value unbinds.", "[keys]"};
+    else
+        lines = text.split('\n');
+    if (!lines.last().isEmpty())
+        lines.append(QByteArray());  // the file ends with a newline
+    qsizetype start = -1;
+    qsizetype end = lines.size() - 1;
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const QByteArray line = lines[i].trimmed();
+        if (!line.startsWith('['))
+            continue;
+        if (start >= 0) {
+            end = i;
+            break;
+        }
+        if (line == "[keys]")
+            start = i;
+    }
+    if (start < 0) {
+        start = lines.size() - 1;
+        if (start > 0 && !lines[start - 1].trimmed().isEmpty())
+            lines.insert(start++, QByteArray());
+        lines.insert(start, QByteArray("[keys]"));
+        end = lines.size() - 1;
+    }
+    const QByteArray eol = lines[start].endsWith('\r') ? QByteArray("\r") : QByteArray();
+    for (qsizetype i = start + 1; i < end; ++i) {
+        const QByteArray line = lines[i].trimmed();
+        const qsizetype eq = line.indexOf('=');
+        if (eq <= 0 || line.startsWith(';') || line.startsWith('#'))
+            continue;
+        const QString key = QString::fromUtf8(line.left(eq).trimmed());
+        if (const auto it = replace.constFind(key); it != replace.cend())
+            lines[i] = key.toUtf8() + '=' + iniValue(it.value()) + eol;
+    }
+    while (end - 1 > start && lines[end - 1].trimmed().isEmpty())
+        --end;  // before the blank lines that close the section
+    for (const auto& [key, value] : add)
+        lines.insert(end++, key.toUtf8() + '=' + iniValue(value) + eol);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile out(path);  // all of it or none; a symlinked config stays a link
+    return out.open(QIODevice::WriteOnly) && out.write(lines.join('\n')) >= 0 && out.commit();
 }
 
 QSettings openConfig(const QString& path)
@@ -192,24 +264,48 @@ QStringList Config::unquotedKeyLines() const
     return out;
 }
 
-void Config::writeDefaultKeys(const QList<QPair<QString, QStringList>>& defaults,
-                              const QList<QPair<QString, QString>>& retired)
+void Config::writeDefaultKeys(const QList<QPair<QString, QStringList>>& defaults, const QList<RetiredKey>& retired,
+                              const QString& version)
 {
     // Once per command: a command added in a later version gets its line
     // too, and nothing the user wrote is touched. A line that still reads
-    // as an older default was not written by the user either.
+    // as an older default was not written by the user either, as long as
+    // the config comes from before that default was retired. Versions
+    // that kept no record brought the config up to date on every start,
+    // so the last one run stands in; no record at all is "before all".
+    const QString seenKey = QStringLiteral("keys/defaults");
+    QString seen = state_.value(seenKey).toString();
+    if (seen.isEmpty())
+        seen = lastVersion();
+    const QVersionNumber from = QVersionNumber::fromString(seen);
+    auto stillOld = [&](const RetiredKey& r) {
+        return version.isEmpty() || QVersionNumber::compare(from, QVersionNumber::fromString(r.since)) < 0;
+    };
+    if (!version.isEmpty() && seen != version)
+        state_.setValue(seenKey, version);
+    QList<QPair<QString, QString>> add;
+    QHash<QString, QString> replace;
     settings_.beginGroup(QStringLiteral("keys"));
     for (const auto& [name, seqs] : defaults) {
         const QString value = seqs.join(QLatin1Char(';'));
         if (!settings_.contains(name)) {
-            settings_.setValue(name, value);
+            add.append({name, value});
             continue;
         }
-        for (const auto& [retiredName, old] : retired)
-            if (retiredName == name && settings_.value(name).toString() == old && old != value)
-                settings_.setValue(name, value);
+        // As keyBindings reads it: a comma makes the value a list.
+        const QString has = settings_.value(name).toStringList().join(QLatin1Char(','));
+        for (const RetiredKey& r : retired)
+            if (r.name == name && has == r.value && r.value != value && stillOld(r))
+                replace.insert(name, value);
     }
     settings_.endGroup();
+    if (add.isEmpty() && replace.isEmpty())
+        return;
+    // As text, not through QSettings, which writes the whole file anew:
+    // comments gone, lines sorted, [columns/left] turned into [columns].
+    settings_.sync();
+    if (editKeys(settings_.fileName(), add, replace))
+        settings_.sync();  // read what is there now
 }
 
 Config::Columns Config::columns(const QString& side) const

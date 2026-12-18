@@ -43,9 +43,46 @@ bool saysEncrypted(const QByteArray& text)
     return text.toLower().contains("encrypt");
 }
 
-bool wrongPassword(const QByteArray& text)
+bool listingEncrypted(const QByteArray& err, const QByteArray& archive)
 {
-    return text.contains("Wrong password?");
+    for (QByteArray line : err.split('\n')) {
+        if (!line.startsWith("bsdtar: "))
+            continue;
+        if (!archive.isEmpty())
+            line.replace(archive, "");
+        if (saysEncrypted(line))
+            return true;
+    }
+    return false;
+}
+
+bool saysWrongPassword(const QByteArray& reason)
+{
+    return reason.trimmed().endsWith("Wrong password?");
+}
+
+// "ERROR: archive : Cannot open encrypted archive. Wrong password?", or
+// "ERROR: archive" and the reason on the next line.
+bool wrongPassword(const QByteArray& err, const QByteArray& archive)
+{
+    bool reasonFollows = false;
+    for (const QByteArray& raw : err.split('\n')) {
+        const QByteArray line = raw.trimmed();
+        if (line.isEmpty())
+            continue;
+        if (reasonFollows && saysWrongPassword(line))
+            return true;
+        reasonFollows = false;
+        if (!line.startsWith("ERROR: "))
+            continue;
+        QByteArray text = line.mid(7);
+        if (!archive.isEmpty())
+            text.replace(archive, "");
+        if (saysWrongPassword(text))
+            return true;
+        reasonFollows = !text.contains(" : ");
+    }
+    return false;
 }
 
 std::vector<ArchiveEntry> parseListing(const QByteArray& output, ArchiveDropped* dropped)

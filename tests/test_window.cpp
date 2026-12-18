@@ -8,6 +8,7 @@
 #include "syncpanel.h"
 #include "attributesedit.h"
 #include "config.h"
+#include "fm1.h"
 #include "funcbar.h"
 #include "imageview.h"
 #include "highlight.h"
@@ -16,12 +17,15 @@
 #include "keymap.h"
 #include "mainwindow.h"
 #include "menu.h"
+#include "multirename.h"
 #include "openwith.h"
 #include "pane/columns.h"
 #include "pane/listview.h"
+#include "pane/listmodel.h"
 #include "pane/pane.h"
 #include "pane/tabbar.h"
 #include "preview.h"
+#include "properties.h"
 #include "tree.h"
 #include "uris.h"
 #include "videoplay.h"
@@ -30,8 +34,10 @@
 #include <utime.h>
 #include <QComboBox>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDir>
 #include <QFile>
@@ -153,6 +159,17 @@ private Q_SLOTS:
     void extractAsksLikeACopy();
     void extractWholeArchives();
     void abortAtAQuestion();
+    void findResultsPack();
+    void deleteInResultsKeepsTheCursor();
+    void oneKeyTwoLines();
+    void viewerLoadsOnInAOneLineFile();
+    void upFromALockedTab();
+    void propertiesOverDBus();
+    void revealFromALockedTab();
+    void pasteFromElsewhereKeepsMarks();
+    void archivesRefuseRenameAndProperties();
+    void viewRefusesAFifo();
+    void hiddenTreeNotesOnlyWhatItLoaded();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1346,6 +1363,270 @@ void WindowTest::packPanelEnterPacksOnce()
     QTest::keyClick(combo, Qt::Key_Return);
     QCOMPARE(accepted.count(), 1);
     QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+}
+
+void WindowTest::findResultsPack()
+{
+    // What a Find tab lists is acted on where it is: packed by its path
+    // below the root, not as a name in the root (#153).
+    write(a_ + "/sub/deep.txt", "deep");
+    write(a_ + "/deep.txt", "the root's own, and longer");
+    Tab* found = left()->newSearchTab(loc(a_), QStringLiteral("deep"));
+    QTRY_COMPARE(found->entryNames().size(), 2);
+    auto* model = qobject_cast<ListModel*>(found->view()->model());
+    found->view()->setCurrentIndex(model->index(model->rowOf("sub/deep.txt"), 0));
+    found->execute(Command::Mark);
+    QCOMPARE(found->markedCount(), 1);
+    window_->execute(Command::Pack);
+    auto* panel = left()->findChild<PackPanel*>();
+    QVERIFY(panel && panel->isVisible());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    const QStringList made = QDir(b_).entryList({QStringLiteral("*.zip")});
+    QCOMPARE(made.size(), 1);
+    QProcess list;
+    list.start(QStringLiteral("bsdtar"), {QStringLiteral("-tf"), b_ + '/' + made.first()});
+    QVERIFY(list.waitForFinished(10000));
+    QCOMPARE(list.readAllStandardOutput().trimmed(), QByteArray("sub/deep.txt"));
+    // The job is over: its mark is spent, and the tab still shows results.
+    QTRY_COMPARE(found->markedCount(), 0);
+    QCOMPARE(found->searchPattern(), QStringLiteral("deep"));
+    QTRY_COMPARE(found->entryNames().size(), 2);
+}
+
+void WindowTest::deleteInResultsKeepsTheCursor()
+{
+    // A tab that is not watched (results here; any remote folder) is
+    // reloaded by the job: once, and the cursor stays by its item (#154).
+    write(a_ + "/three.txt", "3");
+    Tab* found = left()->newSearchTab(loc(a_), QStringLiteral("txt"));
+    QTRY_COMPARE(found->entryNames(), QStringList({"one.txt", "three.txt", "two.txt"}));
+    auto* model = qobject_cast<ListModel*>(found->view()->model());
+    found->view()->setCurrentIndex(model->index(1, 0));
+    QSignalSpy loaded(found, &Tab::loaded);
+    window_->execute(Command::DeletePermanent);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+    QTRY_VERIFY(!QFile::exists(a_ + "/three.txt"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QTRY_COMPARE(found->entryNames(), QStringList({"one.txt", "two.txt"}));
+    QTest::qWait(100);
+    QCOMPARE(loaded.count(), 1);
+    QCOMPARE(found->currentName(), QByteArray("two.txt"));
+}
+
+void WindowTest::oneKeyTwoLines()
+{
+    // Two lines of [keys] that name one key: who got it changed from
+    // start to start, with the order of a hash (#159).
+    using keymap::applyBindings;
+    using keymap::lookup;
+    const QKeySequence f5(Qt::Key_F5), f6(Qt::Key_F6), f7(Qt::Key_F7);
+    struct Restore {
+        ~Restore() { keymap::applyBindings({}); }
+    } restore;
+    for (int round = 0; round < 20; ++round) {
+        // Move is given Copy's key; Copy's own line still says F5.
+        QHash<QString, QStringList> lines;
+        lines.reserve(round * 7 + 1);  // another bucket order each round
+        lines.insert(QStringLiteral("Copy"), {QStringLiteral("F5")});
+        lines.insert(QStringLiteral("Move"), {QStringLiteral("F5")});
+        QStringList problems = applyBindings(lines);
+        QCOMPARE(lookup(f5), Command::Move);
+        QCOMPARE(problems, QStringList({QStringLiteral("Move takes F5 from Copy")}));
+        QCOMPARE(lookup(f6), Command::None);
+
+        // Two edited lines ask for F7: the first command of the table
+        // keeps it, and the other is told. Mkdir, whose line was not
+        // touched, loses it to both.
+        lines.clear();
+        lines.insert(QStringLiteral("Move"), {QStringLiteral("F7")});
+        lines.insert(QStringLiteral("Copy"), {QStringLiteral("F7")});
+        lines.insert(QStringLiteral("Mkdir"), {QStringLiteral("F7")});
+        problems = applyBindings(lines);
+        QCOMPARE(lookup(f7), Command::Copy);
+        QCOMPARE(problems, QStringList({QStringLiteral("Copy takes F7 from Mkdir"), QStringLiteral("Move does not get F7: Copy has it")}));
+        QCOMPARE(lookup(f5), Command::None);  // each call starts from the defaults
+    }
+    QVERIFY(applyBindings({{QStringLiteral("Nonsense"), {QStringLiteral("F5")}}}).contains(QStringLiteral("unknown command Nonsense")));
+    QCOMPARE(lookup(f5), Command::Copy);
+}
+
+void WindowTest::viewerLoadsOnInAOneLineFile()
+{
+    // F3 loaded the next window when the vertical bar reached its end. A
+    // file of one long line has no such bar: it stayed at the first 1 MiB
+    // whatever was pressed. And a character cut by a window's end came
+    // out as U+FFFD twice (#167).
+    constexpr int kWindow = 1024 * 1024;
+    QByteArray content(kWindow - 1, 'a');
+    content += QByteArrayLiteral("\xc3\xa9");  // one character, half in each window
+    content += QByteArray(kWindow + 1000, 'b');
+    write(a_ + "/min.json", content);
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("min.json")));
+    tab->view()->setCurrentIndex(tab->view()->model()->index(tab->entryNames().indexOf(QStringLiteral("min.json")), 0));
+    QTest::keyClick(tab->view(), Qt::Key_F3);
+    QTRY_VERIFY(left()->findChild<Viewer*>());
+    auto* text = left()->findChild<Viewer*>()->findChild<QPlainTextEdit*>();
+    QTRY_COMPARE(text->document()->characterCount() - 1, kWindow - 1);  // the cut character waits
+    QTest::qWait(50);
+    QCOMPARE(text->document()->characterCount() - 1, kWindow - 1);  // and nothing loads unasked
+    QTest::keyClick(text, Qt::Key_PageDown);
+    QTRY_COMPARE(text->document()->characterCount() - 1, 2 * kWindow - 1);
+    QTest::keyClick(text, Qt::Key_End, Qt::ControlModifier);
+    QTRY_COMPARE(text->document()->characterCount() - 1, int(content.size()) - 1);
+    const QString shown = text->toPlainText();
+    QCOMPARE(shown.count(QChar(0xfffd)), 0);
+    QCOMPARE(shown.at(kWindow - 1), QChar(0xe9));
+    QTest::keyClick(text, Qt::Key_Escape);
+}
+
+void WindowTest::pasteFromElsewhereKeepsMarks()
+{
+    // Files copied in another program come from a folder no tab shows.
+    // The job took the active tab for its source and cleared its marks
+    // when done: the tab pasted into (#174).
+    QTemporaryDir elsewhere;
+    write(elsewhere.path() + "/pasted.txt", "from another app");
+    Tab* tab = left()->activeTab();
+    window_->execute(Command::MarkAll);
+    const int marked = tab->markedCount();
+    QVERIFY(marked >= 3);
+    QApplication::clipboard()->setMimeData(uris::make({loc(elsewhere.path() + "/pasted.txt")}, false));
+    window_->execute(Command::Paste);
+    QTRY_VERIFY(QFile::exists(a_ + "/pasted.txt"));
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("pasted.txt")));
+    QTest::qWait(100);  // the job's end is what cleared them
+    QCOMPARE(tab->markedCount(), marked);
+
+    // Copied here and pasted into the other pane, the marks still go.
+    window_->execute(Command::CopyClip);
+    window_->execute(Command::SwitchPane);
+    window_->execute(Command::Paste);
+    QTRY_VERIFY(QFile::exists(b_ + "/one.txt"));
+    QTRY_COMPARE(tab->markedCount(), 0);
+}
+
+void WindowTest::archivesRefuseRenameAndProperties()
+{
+    // Shift+F2 and Alt+F2 opened their panels on members of an archive,
+    // which are not files: paths that exist nowhere (#174).
+    QCOMPARE(QProcess::execute("bsdtar", {"-a", "-cf", a_ + "/r.zip", "-C", a_, "one.txt", "two.txt"}), 0);
+    Tab* tab = left()->activeTab();
+    tab->navigate(loc(a_ + "/r.zip"));
+    QTRY_VERIFY(tab->isArchive());
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("one.txt")));
+    window_->execute(Command::MarkAll);
+    for (const Command command : {Command::MultiRename, Command::Properties}) {
+        window_->execute(command);
+        QVERIFY(!left()->findChild<MultiRenamePanel*>() || !left()->findChild<MultiRenamePanel*>()->isVisible());
+        QVERIFY(!left()->findChild<PropertiesPanel*>() || !left()->findChild<PropertiesPanel*>()->isVisible());
+        QVERIFY(tab->view()->hasFocus());
+    }
+}
+
+void WindowTest::viewRefusesAFifo()
+{
+    // F3 opened it and a GIO thread sat in open() for good, waiting
+    // for a writer (#174).
+    QCOMPARE(::mkfifo(QFile::encodeName(a_ + "/pipe").constData(), 0600), 0);
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("pipe")));
+    tab->reloadWithCursor("pipe");
+    QTRY_COMPARE(tab->currentName(), QByteArray("pipe"));
+    window_->execute(Command::View);
+    QVERIFY(!left()->findChild<Viewer*>() || !left()->findChild<Viewer*>()->isVisible());
+    QVERIFY(tab->view()->hasFocus());
+    // A file beside it still opens.
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    window_->execute(Command::View);
+    QTRY_VERIFY(left()->findChild<Viewer*>() && left()->findChild<Viewer*>()->isVisible());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+}
+
+void WindowTest::hiddenTreeNotesOnlyWhatItLoaded()
+{
+    // Every folder that changed while the tree was hidden was noted for
+    // its return, known to the tree or not: one URI each, without end
+    // (#174).
+    window_->execute(Command::ToggleTree);
+    QTRY_VERIFY(!tree()->isVisible());
+    for (int i = 0; i < 50; ++i)
+        tree()->refresh(loc(QStringLiteral("/no/such/place/%1").arg(i)));
+    QCOMPARE(tree()->notedWhileHidden(), 0);
+    tree()->refresh(loc(QStringLiteral("/")));  // the root is always loaded
+    QCOMPARE(tree()->notedWhileHidden(), 1);
+    window_->execute(Command::ToggleTree);
+    QTRY_VERIFY(tree()->isVisible());
+    QCOMPARE(tree()->notedWhileHidden(), 0);
+}
+
+void WindowTest::revealFromALockedTab()
+{
+    // A browser asks to show a download while the active tab is locked:
+    // the folder opens in a new tab, and the cursor belongs on the file
+    // there. The name was set after the navigation had been handed on,
+    // so it stayed in the locked tab for whatever that loaded next.
+    Tab* locked = left()->activeTab();
+    locked->setLocked(true);
+    write(b_ + "/zz-download.bin", "x");
+    window_->showItem(loc(b_ + "/zz-download.bin"));
+    QCOMPARE(left()->tabCount(), 2);
+    Tab* shown = left()->activeTab();
+    QVERIFY(shown != locked);
+    QTRY_COMPARE(shown->location(), loc(b_));
+    QTRY_COMPARE(shown->currentName(), QByteArray("zz-download.bin"));
+    // And the locked tab was left as it was.
+    QCOMPARE(locked->location(), loc(a_));
+    locked->setLocked(false);
+    write(a_ + "/sub/aaa", "first");
+    write(a_ + "/sub/zz-download.bin", "another of that name");
+    locked->navigate(loc(a_ + "/sub"));
+    QTRY_COMPARE(locked->location(), loc(a_ + "/sub"));
+    QTRY_COMPARE(locked->entryNames().size(), 2);
+    QTRY_COMPARE(locked->currentName(), QByteArray("aaa"));  // the first row, not the name left behind
+}
+
+void WindowTest::propertiesOverDBus()
+{
+    // org.freedesktop.FileManager1.ShowItemProperties only revealed the
+    // item ("No properties panel yet"); the panel has been there since
+    // 0.8 (#173). The adaptor is called as the bus would call it.
+    auto* service = new FileManager1(window_.get());  // the window's child, as when published
+    const QString uri = QUrl::fromLocalFile(a_ + "/two.txt").toString();
+    QVERIFY(QMetaObject::invokeMethod(service, "ShowItemProperties", Q_ARG(QStringList, {uri}), Q_ARG(QString, QString())));
+    auto* panel = left()->findChild<PropertiesPanel*>();
+    QVERIFY(panel);
+    QVERIFY(panel->isVisible());
+    QTRY_COMPARE(left()->activeTab()->currentName(), QByteArray("two.txt"));  // and revealed behind it
+    bool named = false;
+    for (const QLabel* label : panel->findChildren<QLabel*>())
+        named = named || label->text().contains(QStringLiteral("two.txt"));
+    QVERIFY(named);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    QTRY_VERIFY(!panel->isVisible());
+}
+
+void WindowTest::upFromALockedTab()
+{
+    // The new tab opened the parent with the cursor on the first row,
+    // not on the folder just left (rule 3, #168).
+    Tab* locked = left()->activeTab();
+    locked->navigate(loc(a_ + "/sub"));
+    QTRY_COMPARE(locked->location(), loc(a_ + "/sub"));
+    QTRY_VERIFY(locked->view()->hasFocus());
+    locked->setLocked(true);
+    QVERIFY(QDir().mkpath(a_ + "/0-before-sub"));  // else sub is the first row anyway
+    window_->execute(Command::GoUp);
+    QCOMPARE(left()->tabCount(), 2);
+    Tab* up = left()->activeTab();
+    QVERIFY(up != locked);
+    QTRY_COMPARE(up->location(), loc(a_));
+    QTRY_VERIFY(up->entryNames().contains(QStringLiteral("0-before-sub")));
+    QTRY_COMPARE(up->currentName(), QByteArray("sub"));
+    QCOMPARE(locked->location(), loc(a_ + "/sub"));
 }
 
 void WindowTest::syncPanel()

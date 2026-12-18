@@ -1,5 +1,5 @@
 // One folder view inside a pane: the location, its listing, the model and
-// the list view. History and filter land here in later milestones.
+// the list view. It holds the quick filter and the marks too.
 #pragma once
 
 #include "core/archive.h"
@@ -66,17 +66,27 @@ public:
 
     // The marked entries, or the cursor entry when nothing is marked.
     std::vector<core::Location> selectedLocations() const;
+    // The same as row names: a name in the tab's folder, or in a Find tab
+    // a path below the root. nameOf is the row name of an item, empty when
+    // the tab does not list it.
+    std::vector<QByteArray> selectedNames() const;
+    QByteArray nameOf(const core::Location& item) const;
     QString selectionText() const;  // "3 items" or the one name
     int markedCount() const;
     void clearMarks();
-    // A job in dir ended: its marks are spent, whether the tab still
-    // shows dir or keeps them for its return.
-    void clearMarks(const core::Location& dir);
+    // A job on the marks of one view ended: they are spent, whether the
+    // tab still shows that view or keeps them for its return. A view is
+    // a folder, a folder of an archive or the results of one search;
+    // viewKey names the one shown, folderKey a plain folder.
+    void clearMarks(const QByteArray& viewKey);
+    QByteArray viewKey() const;
+    static QByteArray folderKey(const core::Location& dir);
     bool monitoring() const;
     // The cursor entry; invalid when the list is empty.
     core::Location cursorLocation() const;
     QStringList entryNames() const;  // display names of every entry, hidden included
     bool cursorIsDir() const;
+    bool cursorIsSpecial() const;  // a FIFO, socket or device
     void markGlob(const QString& pattern, bool on);
 
     // Whether this tab is the one its pane shows (rule 13).
@@ -110,8 +120,9 @@ Q_SIGNALS:
     void loaded();
     void folderChanged();  // the monitor saw something; a reload follows
     void cursorChanged(const core::Location& item);  // invalid when none
-    void navigated(const core::Location& dir);       // a user navigation, for history
-    void openInNewTab(const core::Location& dir);    // navigation while locked
+    void navigated(const core::Location& dir);       // a user navigation that got there, for history
+    // Navigation while locked; cursor is the name it was to land on, if any.
+    void openInNewTab(const core::Location& dir, const QByteArray& cursor);
     void sortChanged();                              // for the session
     void mountNeeded(const core::Location& dir);     // the load failed for want of a mount
     // Permission was denied where going on as administrator can help:
@@ -147,11 +158,11 @@ private:
     void applySort(int column, bool ascending);
     void resort();
     void placeCursor();
+    void showCursorTarget();
     void updateStatus();
     void fallBack(const QString& why);
     // Marks are kept per folder across a round trip: stashed on the way
     // out, taken back when a load for the folder ends.
-    QByteArray markKey() const;
     void stashMarks();
     void restoreMarks();
     void keepWhatWasDone();
@@ -179,6 +190,8 @@ private:
     int cursorRow_ = -1;    // the cursor's row before a reload, for when its name is gone
     QByteArray landingName_;  // where the cursor goes when a job removes its item
     bool current_ = true;
+    bool loading_ = false;  // a listing or a search runs; its end restores cursor and marks
+    bool visiting_ = false; // navigate() asked for this load: navigated() follows if it ends well
     bool dirty_ = false;    // changed while not current or while editing
     bool locked_ = false;
     bool benchReporter_ = false;

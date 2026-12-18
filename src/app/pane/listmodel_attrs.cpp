@@ -25,7 +25,11 @@ bool ListModel::setData(const QModelIndex& index, const QVariant& value, int rol
     switch (index.column()) {
     case NameColumn: {
         const QString newName = value.toString();  // as typed: spaces are part of a name
-        if (newName.isEmpty() || newName == e.display || newName.contains(QLatin1Char('/')))
+        if (newName.contains(QLatin1Char('/'))) {
+            Q_EMIT editRejected(tr("A name cannot contain /"));
+            return false;
+        }
+        if (newName.isEmpty() || newName == data(index, Qt::EditRole).toString())
             return false;
         Q_EMIT renameRequested(e.name, newName);
         return true;

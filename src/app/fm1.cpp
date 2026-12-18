@@ -35,6 +35,9 @@ void FileManager1::ShowItems(const QStringList& uris, const QString&)
 
 void FileManager1::ShowItemProperties(const QStringList& uris, const QString&)
 {
-    // No properties panel yet: reveal the item instead.
-    ShowItems(uris, QString());
+    std::vector<core::Location> items;
+    for (const QString& uri : uris)
+        if (const core::Location item = core::Location::fromUri(uri); item.isValid())
+            items.push_back(item);
+    window_->showItemProperties(items);
 }

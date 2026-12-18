@@ -39,9 +39,8 @@ Q_SIGNALS:
 
 private:
     void onInfo(quint64 generation, const core::PdfInfo& info);
-    void onRendered(quint64 generation, int page, double dpi, const core::Raster& raster);
+    void onRendered(quint64 generation, int page, QSize box, const core::Raster& raster);
     void onFailed(quint64 generation, const QString& message, bool missing);
-    double dpi() const;
 
     QWidget* slot_;
     PageStrip* strip_;
@@ -52,7 +51,7 @@ private:
     int page_ = 0;  // 1-based, 0 while nothing is shown
     struct Cached {
         int page;
-        double dpi;
+        QSize box;  // the slot it was fitted to, in pixels
         QImage image;
     };
     std::vector<Cached> cache_;

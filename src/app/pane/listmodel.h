@@ -60,7 +60,16 @@ public:
     // subsequence, case-insensitive; prefix matches sort first, then
     // substrings, then the rest, each group in name order.
     void setFilter(const QString& text);
+    // The listing that follows the last reset came by itself (the monitor
+    // saw a change): totals of its folders may come from the cache. Any
+    // other listing was asked for, and walks them anew.
+    void trustCachedSizes() { freshSizes_ = false; }
+    // The tab is shown again: what pauseWork cancelled and an order by
+    // count or size still needs is asked for anew.
+    void resumeWork() { requestSortValues(); }
     const QString& filter() const { return filter_; }
+    // An entry that would show but for the filter.
+    bool filteredOut(const QByteArray& name) const;
     // Marks every visible row whose name matches the glob.
     void markGlob(const QString& pattern, bool on);
 
@@ -189,6 +198,7 @@ private:
     core::DirSizer* sizer_;
     core::Thumbnailer* thumbs_;
     bool recursive_ = false;
+    bool freshSizes_ = true;  // totals are walked anew, not taken from the pool's cache
     bool thumbnails_ = false;
     mutable QHash<QByteArray, QIcon> thumbCache_;   // name -> icon, empty icon = none
     mutable QHash<QString, QByteArray> thumbPending_;  // uri -> name

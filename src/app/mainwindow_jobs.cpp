@@ -149,21 +149,28 @@ void MainWindow::transfer(const std::vector<core::Location>& sources, const core
 {
     if (sources.empty() || !target.isValid())
         return;
-    // The job's "source tab" clears its marks when done; the tab showing
-    // the sources' folder is the best guess.
-    Tab* from = active_->activeTab();
+    // The job's "source tab" clears its marks when done: the tab showing
+    // the sources' folder, else the active one if what comes is among
+    // what it has selected (Find results lie anywhere). A paste from
+    // another program has none, and nobody's marks go for it.
+    Tab* from = nullptr;
     const core::Location parent = sources.front().parent();
     for (Pane* pane : {left_, right_})
         for (Tab* tab : pane->tabs())
             if (tab->location() == parent)
                 from = tab;
-    if (move && from->location() == parent)
+    if (!from) {
+        const auto chosen = active_->activeTab()->selectedLocations();
+        if (std::find(chosen.begin(), chosen.end(), sources.front()) != chosen.end())
+            from = active_->activeTab();
+    }
+    if (move && from && from->location() == parent)
         from->aboutToRemove(sources);
     auto* job = new core::TransferJob(sources, target, move);
     job->setSubject(sources.size() == 1 ? sources.front().displayName()
                                         : counted(static_cast<qint64>(sources.size()), tr("item"), tr("items")));
     job->setPlan(tr("%1 from %2 to %3").arg(job->subject(), parent.displayPath(), target.displayPath()));
-    runJob(job, from, from->location(), target);
+    runJob(job, from, from ? from->location() : parent, target);
 }
 
 void MainWindow::confirmRemove(bool permanent)
@@ -194,13 +201,18 @@ void MainWindow::confirmRemove(bool permanent)
 void MainWindow::runJob(core::Job* job, const QPointer<Tab>& source, const core::Location& sourceDir,
                         const core::Location& destination, bool queued)
 {
-    connect(job, &core::Job::finished, this, [this, source, sourceDir, destination] {
+    // The marks the job acts on are those of the view the tab shows now (a
+    // folder, a folder of an archive, Find results), unless it has moved on.
+    const QByteArray marksOf = source && source->location() == sourceDir ? source->viewKey() : Tab::folderKey(sourceDir);
+    connect(job, &core::Job::finished, this, [this, source, marksOf, sourceDir, destination] {
         if (source)
-            source->clearMarks(sourceDir);  // live, or kept for the tab's return
+            source->clearMarks(marksOf);  // live, or kept for the tab's return
         refreshAt(sourceDir);
-        refreshAt(destination);
         tree_->refresh(sourceDir);
-        tree_->refresh(destination);
+        if (destination != sourceDir) {  // a trash or a delete names one folder twice
+            refreshAt(destination);
+            tree_->refresh(destination);
+        }
     });
     strip_->addJob(job, queued);
 }

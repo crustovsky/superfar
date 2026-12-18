@@ -34,10 +34,12 @@ int main(int argc, char** argv)
     parser.setApplicationDescription(QStringLiteral("Dual-pane file manager"));
     parser.addHelpOption();
     parser.addVersionOption();
-    parser.addPositionalArgument(QStringLiteral("left"), QStringLiteral("Folder for the left pane"));
-    parser.addPositionalArgument(QStringLiteral("right"), QStringLiteral("Folder for the right pane"), QStringLiteral("[right]"));
-    QCommandLineOption baseline(QStringLiteral("baseline"),
-                                QStringLiteral("Open an empty window, for tools/bench.sh"));
+    // Both optional: without them the session comes back.
+    parser.addPositionalArgument(QStringLiteral("left"), QStringLiteral("Folder for the left pane"), QStringLiteral("[left"));
+    parser.addPositionalArgument(QStringLiteral("right"), QStringLiteral("Folder for the right pane"), QStringLiteral("[right]]"));
+    // For tools/bench.sh, not for the help: an empty window to measure against.
+    QCommandLineOption baseline(QStringLiteral("baseline"), QStringLiteral("Open an empty window"));
+    baseline.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOption(baseline);
     parser.process(app);
 
@@ -50,11 +52,12 @@ int main(int argc, char** argv)
     }
 
     Config config;
-    // Read from the file as the user left it: adding a new command's
-    // line below makes QSettings write it back without what it dropped.
+    // What QSettings drops from a line (the keys after an unquoted
+    // semicolon) only the file's text still shows.
     const QStringList unquoted = config.unquotedKeyLines();
-    config.writeDefaultKeys(keymap::defaults(), keymap::retiredDefaults());
-    for (const QString& problem : keymap::applyBindings(config.keyBindings()) + unquoted)
+    config.writeDefaultKeys(keymap::defaults(), keymap::retiredDefaults(), QStringLiteral(SUPERFAR_VERSION));
+    const QStringList problems = keymap::applyBindings(config.keyBindings()) + unquoted;
+    for (const QString& problem : problems)
         fprintf(stderr, "superfar: config [keys]: %s\n", qPrintable(problem));
 
     const QStringList args = parser.positionalArguments();
@@ -64,5 +67,13 @@ int main(int argc, char** argv)
     MainWindow window(&config, at(0), at(1));
     FileManager1::publish(&window);  // another instance may own the name; that is fine
     window.show();
+    // A line of the config that did not get what it asks for is said in
+    // the window too: stderr is nowhere when the app starts from a menu.
+    if (!problems.isEmpty())
+        window.showMessage(problems.size() == 1
+                               ? QStringLiteral("superfar.ini [keys]: %1").arg(problems.first())
+                               : QStringLiteral("superfar.ini [keys]: %1 (and %2 more, on stderr)")
+                                     .arg(problems.first())
+                                     .arg(problems.size() - 1));
     return app.exec();
 }

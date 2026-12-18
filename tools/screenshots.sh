@@ -14,6 +14,13 @@ cd "$(dirname "$0")/.."
 # The services a shot needs (GVfs, tumbler) start on the new bus by
 # themselves, knowing of no mounts.
 if [ -z "${SHOTS_BUS:-}" ]; then
+    # What follows mounts over /tmp and, further down, over /etc/passwd:
+    # in a namespace of its own that is a stage set, as root outside one
+    # it is the machine. The first user namespace maps every id to itself.
+    if [ "$(tr -s ' \t' ' ' < /proc/self/uid_map | sed 's/^ //')" = "0 0 4294967295" ]; then
+        echo "screenshots: not in a user namespace; run as: unshare -Urm tools/screenshots.sh" >&2
+        exit 1
+    fi
     mount -t tmpfs none /tmp
     mkdir -m 700 /tmp/.run  # hidden: the tree shows /tmp
     export SHOTS_BUS=1 XDG_RUNTIME_DIR=/tmp/.run

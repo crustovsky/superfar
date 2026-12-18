@@ -53,6 +53,7 @@ struct DirSizePool::Task {
     QByteArray name;
     Location dir;
     bool recursive = false;
+    bool fresh = false;
     GPtr<GCancellable> cancellable;
 
     bool cancelled() const { return g_cancellable_is_cancelled(cancellable.get()); }
@@ -174,6 +175,17 @@ DirSize DirSizePool::Shared::compute(const std::shared_ptr<Task>& taskPtr)
     GErrorPtr err(error);
     if (!rootInfo)
         return r;
+    // Through a link the walk would follow it (rule 9), and the link's own
+    // inode and time say nothing of what the target holds: the target is
+    // counted, not walked, and it is the target that keys the cache.
+    if (g_file_info_get_file_type(rootInfo.get()) == G_FILE_TYPE_SYMBOLIC_LINK) {
+        r.link = true;
+        rootInfo.reset(g_file_query_info(root.gfile(), kRootAttributes, G_FILE_QUERY_INFO_NONE, cancel, nullptr));
+        if (!rootInfo)
+            return r;
+    }
+    const bool walk = task.recursive && !r.link;
+    r.recursive = walk;
 
     // Local folders have a device and inode: the key for the cache. A
     // folder's mtime changes when its direct children change, which is
@@ -187,13 +199,16 @@ DirSize DirSizePool::Shared::compute(const std::shared_ptr<Task>& taskPtr)
         key.inode = g_file_info_get_attribute_uint64(rootInfo.get(), G_FILE_ATTRIBUTE_UNIX_INODE);
         key.modified = g_file_info_get_attribute_uint64(rootInfo.get(), G_FILE_ATTRIBUTE_TIME_MODIFIED) * 1000000
             + g_file_info_get_attribute_uint32(rootInfo.get(), G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC);
-        key.recursive = task.recursive;
+        key.recursive = walk;
         std::lock_guard<std::mutex> lock(mutex);
-        if (const auto it = cache.find(key); it != cache.end())
-            return it->second;
+        if (const auto it = cache.find(key); it != cache.end() && !(walk && task.fresh)) {
+            DirSize hit = it->second;
+            hit.link = r.link;
+            return hit;
+        }
     }
 
-    const char* attributes = task.recursive ? kWalkAttributes : kCountAttributes;
+    const char* attributes = walk ? kWalkAttributes : kCountAttributes;
     std::vector<GPtr<GFile>> pending;
     pending.emplace_back(G_FILE(g_object_ref(root.gfile())));
     std::unordered_set<quint64> linkedSeen;  // (device, inode) of files with nlink > 1
@@ -233,11 +248,11 @@ DirSize DirSizePool::Shared::compute(const std::shared_ptr<Task>& taskPtr)
                 const bool sameDevice = !haveKey
                     || !g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_UNIX_DEVICE)
                     || g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_DEVICE) == key.device;
-                if (task.recursive && sameDevice)
+                if (walk && sameDevice)
                     pending.emplace_back(G_FILE(g_object_ref(child)));
             } else {
                 ++r.files;
-                if (task.recursive) {
+                if (walk) {
                     bool counted = false;
                     if (g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_NLINK) > 1) {
                         const quint64 id = (quint64(g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_UNIX_DEVICE)) << 48)
@@ -248,7 +263,7 @@ DirSize DirSizePool::Shared::compute(const std::shared_ptr<Task>& taskPtr)
                         r.bytes += static_cast<quint64>(g_file_info_get_size(info));
                 }
             }
-            if (task.recursive && sincePartial.elapsed() >= kPartialIntervalMs) {
+            if (walk && sincePartial.elapsed() >= kPartialIntervalMs) {
                 sincePartial.restart();
                 if (task.cancelled())
                     break;
@@ -266,6 +281,7 @@ DirSize DirSizePool::Shared::compute(const std::shared_ptr<Task>& taskPtr)
         if (cache.size() >= kCacheLimit)
             cache.clear();
         cache[key] = r;
+        cache[key].link = false;  // the folder's, however it was reached
     }
     return r;
 }
@@ -321,7 +337,7 @@ DirSizer::~DirSizer()
     cancelAll();
 }
 
-void DirSizer::request(const Location& dir, const QByteArray& name, quint64 generation, bool recursive)
+void DirSizer::request(const Location& dir, const QByteArray& name, quint64 generation, bool recursive, bool fresh)
 {
     if (!dir.isValid())
         return;
@@ -331,6 +347,7 @@ void DirSizer::request(const Location& dir, const QByteArray& name, quint64 gene
     task->name = name;
     task->dir = dir;
     task->recursive = recursive;
+    task->fresh = fresh;
     task->cancellable.reset(g_cancellable_new());
     if (!pool_)
         return;

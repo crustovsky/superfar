@@ -26,13 +26,23 @@ public:
     explicit Config(const QString& path = QString(), const QString& statePath = QString(),
                     QObject* parent = nullptr);
 
+    // A default of an earlier version, as its config had it, and the
+    // version that replaced it.
+    struct RetiredKey {
+        QString name;
+        QString value;
+        QString since;
+    };
     // [keys] command=Seq;Seq. Absent entries keep the default; an empty
     // value unbinds. The defaults are written out once per command so
-    // the file shows what can be changed; a line still holding a retired
-    // default (name, old value) was never edited and takes the new one.
+    // the file shows what can be changed. A line still holding a retired
+    // default takes the new one, but only on the way up from a version
+    // older than the one that retired it: the state file records which
+    // version's defaults the config has seen, so a line the user sets to
+    // an old default today stays. Without a version every one applies.
     QHash<QString, QStringList> keyBindings() const;
-    void writeDefaultKeys(const QList<QPair<QString, QStringList>>& defaults,
-                          const QList<QPair<QString, QString>>& retired = {});
+    void writeDefaultKeys(const QList<QPair<QString, QStringList>>& defaults, const QList<RetiredKey>& retired = {},
+                          const QString& version = QString());
     // [keys] lines typed without quotes around a semicolon: QSettings
     // takes the semicolon for a comment and drops the keys after it.
     // One message per such line, for the start-up report.

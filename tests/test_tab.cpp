@@ -73,6 +73,12 @@ private Q_SLOTS:
     void vanishedNamesAreNotRestored();
     void finishedJobClearsWhileAway();
     void marksAcrossAnArchive();
+    void findResultsAreRealPaths();
+    void reloadDuringALoad();
+    void filterSurvivesAReload();
+    void totalsAreWalkedAnewWhenAsked();
+    void cursorNameIsKeptAndSpent();
+    void aVisitIsOneThatGotThere();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -225,13 +231,268 @@ void TabTest::finishedJobClearsWhileAway()
     load(tab, [&] { tab.navigate(loc(root_)); });
     markFirstRows(tab, 2);
     load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
-    tab.clearMarks(loc(root_));  // the copy of those two items ended
+    tab.clearMarks(Tab::folderKey(loc(root_)));  // the copy of those two items ended
     load(tab, [&] { tab.goUp(); });
     QCOMPARE(tab.markedCount(), 0);
     // While the tab shows the folder, the same call clears the live marks.
     markFirstRows(tab, 1);
-    tab.clearMarks(loc(root_));
+    tab.clearMarks(Tab::folderKey(loc(root_)));
     QCOMPARE(tab.markedCount(), 0);
+}
+
+void TabTest::findResultsAreRealPaths()
+{
+    // A Find row is a path below the root; what acts on it must not take
+    // it for a name in the root (#153).
+    write(root_ + "/inner.txt", "the root's own");
+    Tab tab(services_);
+    load(tab, [&] { tab.search(loc(root_), QStringLiteral("inn")); });
+    QCOMPARE(tab.entryNames(), QStringList({"inner.txt", "sub/inner.txt"}));
+    ListModel* model = qobject_cast<ListModel*>(tab.view()->model());
+    const int row = model->rowOf("sub/inner.txt");
+    QVERIFY(row >= 0);
+    tab.view()->setCurrentIndex(model->index(row, 0));
+    const core::Location item = loc(root_ + "/sub/inner.txt");
+    QCOMPARE(tab.selectedLocations(), std::vector<core::Location>{item});
+    QCOMPARE(tab.selectedNames(), std::vector<QByteArray>{"sub/inner.txt"});
+    QCOMPARE(tab.nameOf(item), QByteArray("sub/inner.txt"));
+    QCOMPARE(tab.nameOf(loc(tmp_.path())), QByteArray());
+
+    // F2 edits the name, not the path, and says why a path is refused.
+    const QModelIndex cell = model->index(row, ListModel::NameColumn);
+    QCOMPARE(model->data(cell, Qt::EditRole).toString(), QStringLiteral("inner.txt"));
+    QSignalSpy refused(&tab, &Tab::message);
+    QVERIFY(!model->setData(cell, QStringLiteral("sub/x.txt"), Qt::EditRole));
+    QCOMPARE(refused.count(), 1);
+    QVERIFY(!model->setData(cell, QStringLiteral("inner.txt"), Qt::EditRole));  // unchanged: nothing to do
+
+    // The rename happens in the item's own folder, the undo item names
+    // the two real paths, and the tab still shows the results.
+    QSignalSpy undo(&tab, &Tab::undoable);
+    load(tab, [&] { QVERIFY(model->setData(cell, QStringLiteral("winner.txt"), Qt::EditRole)); });
+    QVERIFY(QFile::exists(root_ + "/sub/winner.txt"));
+    QVERIFY(!QFile::exists(root_ + "/winner.txt"));
+    QCOMPARE(QFile(root_ + "/inner.txt").size(), 14);
+    QCOMPARE(undo.count(), 1);
+    const auto moved = undo.first().at(1).value<core::UndoItem>();
+    QCOMPARE(moved.other, item);
+    QCOMPARE(moved.at, loc(root_ + "/sub/winner.txt"));
+    QCOMPARE(tab.searchPattern(), QStringLiteral("inn"));
+    QCOMPARE(tab.entryNames(), QStringList({"inner.txt", "sub/winner.txt"}));
+    QCOMPARE(tab.currentName(), QByteArray("sub/winner.txt"));
+
+    // A job on the marks of the results spends them, here and from afar.
+    tab.execute(keymap::Command::MarkAll);
+    QCOMPARE(tab.markedCount(), 2);
+    const QByteArray results = tab.viewKey();
+    tab.clearMarks(results);
+    QCOMPARE(tab.markedCount(), 0);
+    tab.execute(keymap::Command::MarkAll);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    markFirstRows(tab, 1);
+    tab.clearMarks(results);  // not this folder's
+    QCOMPARE(tab.markedCount(), 1);
+}
+
+void TabTest::reloadDuringALoad()
+{
+    // A second reload on the heels of the first met a model that had just
+    // been emptied, and saved that: no cursor, no marks (#154).
+    for (const char* name : {"c.txt", "d.txt", "e.txt"})
+        write(root_ + '/' + name, "x");
+    Tab tab(services_);
+    tab.resize(600, 400);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    auto* model = qobject_cast<ListModel*>(tab.view()->model());
+    tab.view()->setCurrentIndex(model->index(model->rowOf("b.txt"), 0));
+    tab.execute(keymap::Command::Mark);  // b.txt, and on to c.txt
+    tab.execute(keymap::Command::Mark);
+    QCOMPARE(tab.currentName(), QByteArray("d.txt"));
+    load(tab, [&] {
+        tab.reload();
+        tab.reload();
+    });
+    QCOMPARE(tab.currentName(), QByteArray("d.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "c.txt"}));
+
+    // The cursor's item is gone meanwhile: the same row, not the top (#54).
+    const int row = tab.view()->currentIndex().row();
+    QVERIFY(QFile::remove(root_ + "/d.txt"));
+    load(tab, [&] {
+        tab.reload();
+        tab.reload();
+        tab.reload();
+    });
+    QCOMPARE(tab.view()->currentIndex().row(), row);
+    QCOMPARE(tab.currentName(), QByteArray("e.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "c.txt"}));
+
+    // The results of a search are reloaded the same way.
+    load(tab, [&] { tab.search(loc(root_), QStringLiteral("txt")); });
+    tab.view()->setCurrentIndex(model->index(model->rowOf("c.txt"), 0));
+    tab.execute(keymap::Command::Mark);
+    load(tab, [&] {
+        tab.reload();
+        tab.reload();
+    });
+    QCOMPARE(tab.currentName(), QByteArray("e.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"c.txt"}));
+}
+
+void TabTest::filterSurvivesAReload()
+{
+    // The quick filter went with every reload: a file made by anyone, a
+    // job, a rename; and Ctrl+A then marked the whole folder (#155).
+    Tab tab(services_);
+    tab.resize(600, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QVERIFY(tab.monitoring());
+    auto* model = qobject_cast<ListModel*>(tab.view()->model());
+    QTest::keyClick(tab.view(), Qt::Key_B);
+    QCOMPARE(model->filter(), QStringLiteral("b"));
+    QCOMPARE(model->rowCount(), 2);  // b.txt, sub
+    tab.view()->setCurrentIndex(model->index(model->rowOf("b.txt"), 0));
+
+    // Another party writes two files: the listing comes again, no row
+    // shows that the filter does not let through, at any moment.
+    bool leaked = false;
+    connect(model, &QAbstractItemModel::rowsInserted, &tab, [&] {
+        for (int row = 0; row < model->rowCount(); ++row)
+            leaked = leaked || !model->entryAt(row).display.contains(QLatin1Char('b'));
+    });
+    load(tab, [&] {
+        write(root_ + "/other.txt", "x");
+        write(root_ + "/bb.txt", "x");
+    });
+    QCOMPARE(model->filter(), QStringLiteral("b"));
+    QCOMPARE(model->rowCount(), 3);
+    QVERIFY(!leaked);
+    QCOMPARE(tab.currentName(), QByteArray("b.txt"));
+    tab.execute(keymap::Command::MarkAll);
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "bb.txt", "sub"}));
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(model->filter(), QStringLiteral("b"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "bb.txt", "sub"}));
+
+    // A reload told to show one item (a folder just made) does show it.
+    load(tab, [&] { tab.reloadWithCursor("a.txt"); });
+    QVERIFY(model->filter().isEmpty());
+    QCOMPARE(tab.currentName(), QByteArray("a.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "bb.txt", "sub"}));
+    QTest::keyClick(tab.view(), Qt::Key_B);
+
+    // Another folder is another list: the filter goes, there and back.
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    QVERIFY(model->filter().isEmpty());
+    load(tab, [&] { tab.goUp(); });
+    QVERIFY(model->filter().isEmpty());
+    // So does a search from a filtered folder, and its results keep one
+    // of their own over a reload.
+    QTest::keyClick(tab.view(), Qt::Key_A);
+    load(tab, [&] { tab.search(loc(root_), QStringLiteral("txt")); });
+    QVERIFY(model->filter().isEmpty());
+    QTest::keyClick(tab.view(), Qt::Key_I);
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(model->filter(), QStringLiteral("i"));
+    QCOMPARE(tab.entryNames().size(), 5);
+    QCOMPARE(model->rowCount(), 1);  // sub/inner.txt
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QVERIFY(model->filter().isEmpty());
+}
+
+void TabTest::totalsAreWalkedAnewWhenAsked()
+{
+    // F3 on a folder showed the size it had the first time, whatever
+    // changed two levels down since (#164).
+    QVERIFY(QDir().mkpath(root_ + "/sub/deep"));
+    QVERIFY(QFile::link("sub", root_ + "/to-sub"));
+    Tab tab(services_);
+    tab.resize(600, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    auto* model = qobject_cast<ListModel*>(tab.view()->model());
+    const QModelIndex size = model->index(model->rowOf("sub"), ListModel::SizeColumn);
+    tab.view()->setCurrentIndex(size);
+    tab.execute(keymap::Command::View);  // F3 on a folder
+    QTRY_COMPARE(model->data(size, Qt::DisplayRole).toString(), QStringLiteral("2 bytes"));
+    write(root_ + "/sub/deep/more.txt", "12345678");
+    load(tab, [&] { tab.reload(); });
+    tab.execute(keymap::Command::View);
+    QTRY_COMPARE(model->data(size, Qt::DisplayRole).toString(), QStringLiteral("10 bytes"));
+
+    // A link to a folder has its target's count and no total, and being
+    // asked for one does not ask over and over.
+    tab.setRecursiveSizes(true);
+    const int row = model->rowOf("to-sub");
+    QVERIFY(row >= 0);
+    QTRY_COMPARE(model->data(model->index(row, ListModel::ItemsColumn), Qt::DisplayRole).toString(), QStringLiteral("2"));
+    QVERIFY(model->data(model->index(row, ListModel::SizeColumn), Qt::DisplayRole).toString().isEmpty());
+    QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+    for (int i = 0; i < 5; ++i) {
+        model->data(model->index(row, ListModel::ItemsColumn), Qt::DisplayRole);
+        QTest::qWait(30);
+    }
+    QCOMPARE(changed.count(), 0);
+}
+
+void TabTest::aVisitIsOneThatGotThere()
+{
+    // navigated() feeds the Alt+F1 history. It came before the load, so
+    // a mistyped path was remembered and offered ever after (#174).
+    Tab tab(services_);
+    QSignalSpy visits(&tab, &Tab::navigated);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QCOMPARE(visits.count(), 1);
+    QCOMPARE(visits.first().first().value<core::Location>(), loc(root_));
+
+    QSignalSpy status(&tab, &Tab::statusChanged);
+    tab.navigate(loc(root_ + "/no-such-folder"));
+    QTRY_VERIFY(status.count() > 0);
+    QTest::qWait(50);
+    QCOMPARE(visits.count(), 1);
+
+    // A reload is not a visit; the next real one counts again.
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    QCOMPARE(visits.count(), 2);
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(visits.count(), 2);
+}
+
+void TabTest::cursorNameIsKeptAndSpent()
+{
+    // A tab restored with thumbnails on came back with the cursor on the
+    // first row: switching them on before the load wiped the name the
+    // session had just set (#168).
+    {
+        Tab tab(services_);
+        load(tab, [&] {
+            tab.navigate(loc(root_));
+            tab.setCursorOnLoad("b.txt");
+            tab.setShowHidden(true);
+            tab.setThumbnails(true);
+            tab.setSort(core::SortBy::Size, false);
+        });
+        QCOMPARE(tab.currentName(), QByteArray("b.txt"));
+    }
+
+    // Backspace in a locked tab hands the way up to a new tab, and the
+    // folder just left with it; the name does not stay behind for
+    // whatever this tab loads next.
+    QVERIFY(QDir().mkpath(root_ + "/other/sub"));
+    QVERIFY(QDir().mkpath(root_ + "/other/aaa"));
+    Tab tab(services_);
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    tab.setLocked(true);
+    QSignalSpy elsewhere(&tab, &Tab::openInNewTab);
+    tab.goUp();
+    QCOMPARE(elsewhere.count(), 1);
+    QCOMPARE(elsewhere.first().at(0).value<core::Location>(), loc(root_));
+    QCOMPARE(elsewhere.first().at(1).toByteArray(), QByteArray("sub"));
+    QCOMPARE(tab.location(), loc(root_ + "/sub"));
+    tab.setLocked(false);
+    load(tab, [&] { tab.navigate(loc(root_ + "/other")); });
+    QCOMPARE(tab.currentName(), QByteArray("aaa"));  // the first row, not "sub"
 }
 
 void TabTest::marksUnderAFilter()
@@ -310,6 +571,10 @@ void TabTest::marksAcrossAnArchive()
     QCOMPARE(tab.markedCount(), 0);
     load(tab, [&] { tab.goUp(); });
     QCOMPARE(markedNames(tab), QStringList({"sub"}));
+
+    // A job on marks made in there spends them (#153).
+    tab.clearMarks(tab.viewKey());
+    QCOMPARE(tab.markedCount(), 0);
 
     // Out of the archive: the folder's own marks.
     load(tab, [&] { tab.goUp(); });

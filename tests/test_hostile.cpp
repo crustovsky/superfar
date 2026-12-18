@@ -149,6 +149,8 @@ private Q_SLOTS:
     void copyKeepsNamesAndLinks();
     void archiveMembersStayInside();
     void pdfToolOutput();
+    void aToolThatWritesWithoutEnd();
+    void aPageLargerThanTheFirst();
     void videoProbeOutput();
     void escapesInAFileAreBytes();
     void highlighterOutputIsNotTrusted();
@@ -462,6 +464,120 @@ void HostileTest::fullFrameBound()
     QVERIFY(!core::fullFrameAllowed(65536, 65536));  // 2^32 pixels: wraps to 0 in 32 bits
     QVERIFY(!core::fullFrameAllowed(0x40000001u, 4));  // 4 bytes a pixel wraps
     QVERIFY(!core::fullFrameAllowed(0xFFFFFFFFu, 0xFFFFFFFFu));
+}
+
+void HostileTest::aToolThatWritesWithoutEnd()
+{
+    // What a tool writes about a hostile file is the file's to decide. A
+    // run with a limit holds that much and no more, and the program is
+    // stopped: "yes" would never end by itself (#172).
+    core::Child child;
+    child.setOutputLimit(64 * 1024);
+    core::Child::Result got;
+    bool done = false;
+    const char* yes[] = {"yes", nullptr};
+    child.run(yes, [&](const core::Child::Result& r) { got = r; done = true; });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+    QVERIFY(got.spawned);
+    QVERIFY(got.overflow);
+    QVERIFY(!got.ok);
+    QCOMPARE(got.out.size(), 64 * 1024);
+    QVERIFY(!child.running());
+
+    // stderr counts too, and what stays under the limit is untouched.
+    done = false;
+    const char* loud[] = {"sh", "-c", "echo fine; head -c 200000 /dev/zero >&2", nullptr};
+    child.run(loud, [&](const core::Child::Result& r) { got = r; done = true; });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+    QVERIFY(got.overflow);
+    QCOMPARE(got.out, QByteArray("fine\n"));
+    QCOMPARE(got.err.size(), 64 * 1024);
+
+    done = false;
+    const char* quiet[] = {"sh", "-c", "head -c 65536 /dev/zero", nullptr};
+    child.run(quiet, [&](const core::Child::Result& r) { got = r; done = true; });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+    QVERIFY(!got.overflow);
+    QVERIFY(got.ok);
+    QCOMPARE(got.out.size(), 64 * 1024);  // exactly the limit is not over it
+}
+
+void HostileTest::aPageLargerThanTheFirst()
+{
+    // 500 bytes of PDF: a first page the size of a stamp, a second of
+    // 64 inches a side and a third of a square kilometre and more. The
+    // resolution that fits the stamp made pdftoppm write 2 GB for the
+    // second, all of it held in memory (#172).
+    auto document = [](const QList<QByteArray>& boxes) {
+        QList<QByteArray> objects = {"<< /Type /Catalog /Pages 2 0 R >>"};
+        QByteArray kids;
+        for (int i = 0; i < boxes.size(); ++i)
+            kids += QByteArray::number(3 + i) + " 0 R ";
+        objects << "<< /Type /Pages /Kids [" + kids + "] /Count " + QByteArray::number(boxes.size()) + " >>";
+        for (const QByteArray& box : boxes)
+            objects << "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + box + "] >>";
+        QByteArray out = "%PDF-1.4\n";
+        QList<qsizetype> offsets;
+        for (int i = 0; i < objects.size(); ++i) {
+            offsets << out.size();
+            out += QByteArray::number(i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
+        }
+        const qsizetype xref = out.size();
+        out += "xref\n0 " + QByteArray::number(objects.size() + 1) + "\n0000000000 65535 f \n";
+        for (const qsizetype at : offsets)
+            out += QByteArray::number(at).rightJustified(10, '0') + " 00000 n \n";
+        out += "trailer\n<< /Size " + QByteArray::number(objects.size() + 1) + " /Root 1 0 R >>\nstartxref\n"
+               + QByteArray::number(xref) + "\n%%EOF\n";
+        return out;
+    };
+    QTemporaryDir dir;
+    const QByteArray path = QFile::encodeName(dir.path()) + "/stamp-then-poster.pdf";
+    QFile file(QFile::decodeName(path));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(document({"72 72", "4600 4600", "1000000 1000000"}));
+    file.close();
+
+    // The sizes as pdfinfo tells them of one page.
+    const core::PdfInfo one = core::parsePdfInfo("Pages: 3\nPage    2 size:  4600 x 2300 pts\nPage    2 rot:   90\n");
+    QCOMPARE(one.widthPt, 2300.0);
+    QCOMPARE(one.heightPt, 4600.0);
+    QCOMPARE(core::parsePdfInfo("Page    3 size:  1e+06 x 1e+06 pts\n").widthPt, 1e6);
+    // No box makes a page larger than the limit, not even the floor
+    // that keeps a small slot legible.
+    for (const double side : {72.0, 4600.0, 1e6, 1e9}) {
+        const double dpi = core::fitDpi(side, side, 800, 800);
+        QVERIFY2((side * dpi / 72) * (side * dpi / 72) <= core::kMaxPagePixels * 1.001, qPrintable(QString::number(side)));
+    }
+    QCOMPARE(core::fitDpi(72, 72, 800, 800), 400.0);
+
+    core::PageRenderer renderer;
+    core::Raster page;
+    QString failure;
+    bool done = false, missing = false;
+    connect(&renderer, &core::PageRenderer::rendered, [&](quint64, int, QSize, core::Raster raster) {
+        page = raster;
+        done = true;
+    });
+    connect(&renderer, &core::PageRenderer::failed, [&](quint64, const QString& m, bool notInstalled) {
+        failure = m;
+        missing = notInstalled;
+        done = true;
+    });
+    const core::Location pdf = core::Location::fromPath(path);
+    for (const int number : {1, 2, 3}) {
+        done = false;
+        page = core::Raster();
+        renderer.render(pdf, number, QSize(800, 800), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 60000);
+        if (missing)
+            QSKIP("poppler not available");
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        // Each fits the slot it was asked for, give or take the floor.
+        QVERIFY2(page.width >= 400 && page.width <= 6000, qPrintable(QString::number(page.width)));
+        QCOMPARE(page.height, page.width);
+        // pdftoppm rounds a side up: a pixel or two over, within the slack.
+        QVERIFY(double(page.width) * page.height <= core::kMaxPagePixels * 1.01);
+    }
 }
 
 void HostileTest::pdfToolOutput()

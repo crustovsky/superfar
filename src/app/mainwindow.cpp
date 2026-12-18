@@ -115,7 +115,7 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
     connect(cmdline_, &CommandLine::insertNameRequested, this, [this] {
         const core::Location item = active_->activeTab()->cursorLocation();
         if (item.isValid())
-            cmdline_->insert(QString::fromUtf8(core::shellQuote(item.basename())) + QLatin1Char(' '));
+            cmdline_->insert(QString::fromUtf8(core::shellQuoteName(item.basename())) + QLatin1Char(' '));
     });
 
     for (Pane* pane : {left_, right_}) {
@@ -153,7 +153,7 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
                 [this, pane](const core::Location& parent, const std::vector<QByteArray>& names,
                              const core::Location& archive, const QByteArray& options, bool queued) {
                     auto* job = new core::PackJob(parent, names, archive, options);
-                    job->setSubject(names.size() == 1 ? parent.child(names.front()).displayName()
+                    job->setSubject(names.size() == 1 ? parent.descendant(names.front()).displayName()
                                                       : counted(static_cast<qint64>(names.size()), tr("item"), tr("items")));
                     job->setPlan(tr("%1 from %2 into %3").arg(job->subject(), parent.displayPath(), archive.displayPath()));
                     const core::Location dest = archive.parent();
@@ -300,6 +300,11 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
     }
 
     installDevAids(this);
+}
+
+void MainWindow::showMessage(const QString& text)
+{
+    active_->showMessage(text);
 }
 
 void MainWindow::setActivePane(Pane* pane)

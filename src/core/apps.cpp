@@ -351,6 +351,11 @@ QByteArray shellQuote(const QByteArray& arg)
     return QByteArray(quoted.get());
 }
 
+QByteArray shellQuoteName(const QByteArray& name)
+{
+    return shellQuote(name.startsWith('-') ? "./" + name : name);
+}
+
 QString editorCommand(QString* error)
 {
     // $VISUAL, then $EDITOR, then the usual suspects. A launcher started

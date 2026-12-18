@@ -56,7 +56,8 @@ QIcon ListModel::thumbnail(const core::Entry& entry, const core::Metadata& meta)
     const QString uri = dir_.child(entry.name).uri();
     if (thumbPending_.contains(uri))
         return {};
-    const QString path = thumbs_->request(uri, meta.contentType, core::Thumbnailer::Flavor::Normal);
+    const QString path = thumbs_->request(uri, meta.contentType, core::Thumbnailer::Flavor::Normal,
+                                          entry.symlink ? 0 : meta.modified);  // a link's time is not its target's
     if (path.isEmpty()) {
         thumbPending_.insert(uri, entry.name);
         return {};
@@ -81,6 +82,7 @@ void ListModel::reset(const core::Location& dir)
 {
     beginResetModel();
     dir_ = dir;
+    freshSizes_ = true;
     std::vector<core::Entry>().swap(entries_);  // clear() would keep capacity
     std::vector<quint32>().swap(rows_);
     std::vector<quint8>().swap(marked_);
@@ -109,10 +111,14 @@ void ListModel::append(std::vector<core::Entry> batch)
     // load streams, the full sort in finishLoad has them.
     core::sortEntries(batch, sortBy_, sortAscending_, {}, &ids_);
 
+    // A filter kept over a reload holds for the rows that stream in too;
+    // their order by rank waits for finishLoad, like the sort.
+    const QString filter = filter_.toCaseFolded();
     std::vector<quint32> added;
     const auto base = static_cast<quint32>(entries_.size());
     for (quint32 i = 0; i < batch.size(); ++i)
-        if (showHidden_ || !batch[i].hidden)
+        if ((showHidden_ || !batch[i].hidden)
+            && (filter.isEmpty() || core::matchRank(batch[i].display.toCaseFolded(), filter) >= 0))
             added.push_back(base + i);
     entries_.insert(entries_.end(), std::make_move_iterator(batch.begin()),
                     std::make_move_iterator(batch.end()));
@@ -193,12 +199,12 @@ void ListModel::requestSize(int row)
     if (!e.isDir())
         return;
     const auto have = dirCache_.constFind(e.name);
-    if (have != dirCache_.cend() && have->recursive)
-        return;
+    if (have != dirCache_.cend() && (have->recursive || have->link))
+        return;  // a link to a folder is never walked: its count is all there is
     if (dirPending_.value(e.name, false))
         return;
     dirPending_.insert(e.name, true);
-    sizer_->request(dir_, e.name, metaGeneration_, true);
+    sizer_->request(dir_, e.name, metaGeneration_, true, true);  // asked for by hand: walked now
 }
 
 void ListModel::pauseWork()
@@ -249,6 +255,13 @@ void ListModel::setFilter(const QString& text)
     endResetModel();
     // Marks on rows the filter hides still count; the status says so.
     Q_EMIT marksChanged();
+}
+
+bool ListModel::filteredOut(const QByteArray& name) const
+{
+    if (filter_.isEmpty() || rowOfName_.contains(name))
+        return false;
+    return std::ranges::any_of(entries_, [&](const core::Entry& e) { return e.name == name && (showHidden_ || !e.hidden); });
 }
 
 Qt::ItemFlags ListModel::flags(const QModelIndex& index) const
@@ -317,7 +330,7 @@ void ListModel::renameInPlace(const QByteArray& name, const QByteArray& newName,
             continue;
         const int row = rowOf(name);
         e.name = newName;
-        e.display = display;
+        e.display = e.display.left(e.display.lastIndexOf(QLatin1Char('/')) + 1) + display;  // a Find row keeps its path
         core::computeSortKey(e);
         metaCache_.remove(name);
         metaPending_.remove(name);
@@ -396,7 +409,8 @@ QVariant ListModel::data(const QModelIndex& index, int role) const
     case Qt::EditRole:
         if (index.column() == PermissionsColumn || index.column() == OwnerColumn)
             return attributeText(e, index.column(), true);
-        return index.column() == NameColumn ? QVariant(e.display) : QVariant();
+        // The name alone: a Find row shows its path below the root.
+        return index.column() == NameColumn ? QVariant(e.display.mid(e.display.lastIndexOf(QLatin1Char('/')) + 1)) : QVariant();
     case Qt::DecorationRole:
         if (index.column() == NameColumn)
             return icon(e);
@@ -451,7 +465,7 @@ const core::DirSize* ListModel::dirSize(const core::Entry& entry) const
 {
     const auto it = dirCache_.constFind(entry.name);
     const core::DirSize* have = it != dirCache_.cend() ? &it.value() : nullptr;
-    if (have && (have->recursive || !recursive_))
+    if (have && (have->recursive || !recursive_ || have->link))
         return have;
     // Automatic work stays on local filesystems (rule 9); F3 may still
     // ask for a remote folder explicitly.
@@ -460,7 +474,7 @@ const core::DirSize* ListModel::dirSize(const core::Entry& entry) const
     const auto pending = dirPending_.constFind(entry.name);
     if (pending == dirPending_.cend() || (recursive_ && !pending.value())) {
         dirPending_.insert(entry.name, recursive_);
-        sizer_->request(dir_, entry.name, metaGeneration_, recursive_);
+        sizer_->request(dir_, entry.name, metaGeneration_, recursive_, freshSizes_);
     }
     return have;
 }

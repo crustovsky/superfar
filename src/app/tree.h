@@ -127,6 +127,10 @@ private:
     core::Location shown_;  // the last folder asked for: where the tab is
     int removing_ = 0;      // rows are leaving the model
     bool moved_ = false;    // and took the cursor with them
-    QSet<QString> stale_;  // uris changed while hidden, refreshed on show
+public:
+    int notedWhileHidden() const { return static_cast<int>(stale_.size()); }  // for tests
+
+private:
+    QSet<QString> stale_;  // loaded folders changed while hidden, refreshed on show
     bool guard_ = false;
 };

@@ -1969,11 +1969,20 @@ void JobsTest::undoOfAnAbortedJob()
     QVERIFY(undo.aborted());
     QVERIFY(QFile::exists(tmp.path() + "/f29"));
     QVERIFY(!QFile::exists(tmp.path() + "/f9"));
-    QCOMPARE(undo.remaining().items.size(), 10u);
+    // f10 itself too: it was asked about, not undone, and used to be
+    // dropped from what remains (#174).
+    QCOMPARE(undo.remaining().items.size(), 11u);
     QCOMPARE(undo.undoItems().size(), 19u);
-    takeBack(undo.remaining());
+    takeBack(undo.remaining(), 1);  // nobody there to ask now: f10 is skipped, and logged
     QVERIFY(QFile::exists(tmp.path() + "/f0"));
     QCOMPARE(QDir(tmp.path() + "/dst").entryList(QDir::Files), QStringList({"f10"}));
+    // With the way cleared, the same entry still knows of it.
+    QVERIFY(QFile::remove(tmp.path() + "/f10"));
+    core::UndoEntry last = undo.remaining();
+    last.items.erase(last.items.begin(), last.items.begin() + 10);
+    takeBack(last);
+    QCOMPARE(QDir(tmp.path() + "/dst").entryList(QDir::Files).size(), 0);
+    QVERIFY(QFile::exists(tmp.path() + "/f10"));
 }
 
 void JobsTest::permanentDeleteRecordsNothing()
