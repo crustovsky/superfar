@@ -156,6 +156,7 @@ private:
     void applySort(int column, bool ascending);
     void resort();
     void placeCursor();
+    void showCursorTarget();
     void updateStatus();
     void fallBack(const QString& why);
     // Marks are kept per folder across a round trip: stashed on the way

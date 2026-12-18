@@ -75,6 +75,7 @@ private Q_SLOTS:
     void marksAcrossAnArchive();
     void findResultsAreRealPaths();
     void reloadDuringALoad();
+    void filterSurvivesAReload();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -333,6 +334,68 @@ void TabTest::reloadDuringALoad()
     });
     QCOMPARE(tab.currentName(), QByteArray("e.txt"));
     QCOMPARE(markedNames(tab), QStringList({"c.txt"}));
+}
+
+void TabTest::filterSurvivesAReload()
+{
+    // The quick filter went with every reload: a file made by anyone, a
+    // job, a rename; and Ctrl+A then marked the whole folder (#155).
+    Tab tab(services_);
+    tab.resize(600, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QVERIFY(tab.monitoring());
+    auto* model = qobject_cast<ListModel*>(tab.view()->model());
+    QTest::keyClick(tab.view(), Qt::Key_B);
+    QCOMPARE(model->filter(), QStringLiteral("b"));
+    QCOMPARE(model->rowCount(), 2);  // b.txt, sub
+    tab.view()->setCurrentIndex(model->index(model->rowOf("b.txt"), 0));
+
+    // Another party writes two files: the listing comes again, no row
+    // shows that the filter does not let through, at any moment.
+    bool leaked = false;
+    connect(model, &QAbstractItemModel::rowsInserted, &tab, [&] {
+        for (int row = 0; row < model->rowCount(); ++row)
+            leaked = leaked || !model->entryAt(row).display.contains(QLatin1Char('b'));
+    });
+    load(tab, [&] {
+        write(root_ + "/other.txt", "x");
+        write(root_ + "/bb.txt", "x");
+    });
+    QCOMPARE(model->filter(), QStringLiteral("b"));
+    QCOMPARE(model->rowCount(), 3);
+    QVERIFY(!leaked);
+    QCOMPARE(tab.currentName(), QByteArray("b.txt"));
+    tab.execute(keymap::Command::MarkAll);
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "bb.txt", "sub"}));
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(model->filter(), QStringLiteral("b"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "bb.txt", "sub"}));
+
+    // A reload told to show one item (a folder just made) does show it.
+    load(tab, [&] { tab.reloadWithCursor("a.txt"); });
+    QVERIFY(model->filter().isEmpty());
+    QCOMPARE(tab.currentName(), QByteArray("a.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "bb.txt", "sub"}));
+    QTest::keyClick(tab.view(), Qt::Key_B);
+
+    // Another folder is another list: the filter goes, there and back.
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    QVERIFY(model->filter().isEmpty());
+    load(tab, [&] { tab.goUp(); });
+    QVERIFY(model->filter().isEmpty());
+    // So does a search from a filtered folder, and its results keep one
+    // of their own over a reload.
+    QTest::keyClick(tab.view(), Qt::Key_A);
+    load(tab, [&] { tab.search(loc(root_), QStringLiteral("txt")); });
+    QVERIFY(model->filter().isEmpty());
+    QTest::keyClick(tab.view(), Qt::Key_I);
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(model->filter(), QStringLiteral("i"));
+    QCOMPARE(tab.entryNames().size(), 5);
+    QCOMPARE(model->rowCount(), 1);  // sub/inner.txt
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QVERIFY(model->filter().isEmpty());
 }
 
 void TabTest::marksUnderAFilter()

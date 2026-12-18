@@ -220,6 +220,9 @@ void Tab::load(const core::Location& dir)
     if (!dir.isValid())
         return;
     ++generation_;
+    // The same folder again (a reload) keeps the quick filter: what was
+    // typed to narrow the list is not undone by a file that came or went.
+    const bool again = dir == location_ && search_.isEmpty() && !isArchive();
     finder_->cancel();
     search_.clear();
     lister_->cancel();
@@ -231,7 +234,8 @@ void Tab::load(const core::Location& dir)
     monitor_->stop();
     location_ = dir;
     spaceText_.clear();
-    model_->setFilter(QString());
+    if (!again)
+        model_->setFilter(QString());
     model_->reset(dir);
     loading_ = true;
     listing_->start(dir, generation_);
@@ -371,6 +375,7 @@ void Tab::onFinished(quint64 generation)
     keepWhatWasDone();
     loading_ = false;
     model_->finishLoad();
+    showCursorTarget();
     restoreMarks();
     placeCursor();
     updateStatus();
@@ -508,6 +513,14 @@ void Tab::aboutToRemove(const std::vector<core::Location>& items)
     for (int row = cursor - 1; row >= 0 && landingName_.isEmpty(); --row)
         if (!going.contains(model_->entryAt(row).name))
             landingName_ = model_->entryAt(row).name;
+}
+
+// A load that was told where the cursor goes (the folder just made, the
+// archive just packed) shows that item: a filter that hides it gives way.
+void Tab::showCursorTarget()
+{
+    if (!cursorName_.isEmpty() && model_->filteredOut(cursorName_))
+        model_->setFilter(QString());
 }
 
 void Tab::placeCursor()

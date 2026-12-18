@@ -11,12 +11,14 @@ void Tab::search(const core::Location& root, const QString& pattern)
     if (!root.isValid() || pattern.isEmpty())
         return;
     ++generation_;
+    const bool again = root == location_ && pattern == search_;  // a reload keeps the quick filter
     listing_->cancel();
     monitor_->stop();
     location_ = root;
     search_ = pattern;
     spaceText_.clear();
-    model_->setFilter(QString());
+    if (!again)
+        model_->setFilter(QString());
     model_->reset(root);
     loading_ = true;
     finder_->start(root, pattern, generation_);
@@ -31,6 +33,7 @@ void Tab::onSearchFinished(quint64 generation, quint64 scanned)
     keepWhatWasDone();
     loading_ = false;
     model_->finishLoad();
+    showCursorTarget();
     restoreMarks();
     placeCursor();
     Q_EMIT statusChanged(tr("%1 for %2, %3 scanned").arg(counted(model_->rowCount(), tr("match"), tr("matches")), search_,

@@ -109,10 +109,14 @@ void ListModel::append(std::vector<core::Entry> batch)
     // load streams, the full sort in finishLoad has them.
     core::sortEntries(batch, sortBy_, sortAscending_, {}, &ids_);
 
+    // A filter kept over a reload holds for the rows that stream in too;
+    // their order by rank waits for finishLoad, like the sort.
+    const QString filter = filter_.toCaseFolded();
     std::vector<quint32> added;
     const auto base = static_cast<quint32>(entries_.size());
     for (quint32 i = 0; i < batch.size(); ++i)
-        if (showHidden_ || !batch[i].hidden)
+        if ((showHidden_ || !batch[i].hidden)
+            && (filter.isEmpty() || core::matchRank(batch[i].display.toCaseFolded(), filter) >= 0))
             added.push_back(base + i);
     entries_.insert(entries_.end(), std::make_move_iterator(batch.begin()),
                     std::make_move_iterator(batch.end()));
@@ -249,6 +253,13 @@ void ListModel::setFilter(const QString& text)
     endResetModel();
     // Marks on rows the filter hides still count; the status says so.
     Q_EMIT marksChanged();
+}
+
+bool ListModel::filteredOut(const QByteArray& name) const
+{
+    if (filter_.isEmpty() || rowOfName_.contains(name))
+        return false;
+    return std::ranges::any_of(entries_, [&](const core::Entry& e) { return e.name == name && (showHidden_ || !e.hidden); });
 }
 
 Qt::ItemFlags ListModel::flags(const QModelIndex& index) const

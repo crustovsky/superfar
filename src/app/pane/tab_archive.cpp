@@ -55,6 +55,8 @@ void Tab::onArchiveListed(quint64 generation, std::vector<core::ArchiveEntry> en
 void Tab::showArchiveDir(const QByteArray& dir)
 {
     stashMarks();  // under the folder being left; a reload takes its own back
+    if (dir != archiveDir_)
+        model_->setFilter(QString());  // another folder; a reload keeps the filter
     archiveDir_ = dir;
     const QByteArray prefix = dir.isEmpty() ? QByteArray() : dir + '/';
     // Direct children of dir; folders may exist only implicitly, through

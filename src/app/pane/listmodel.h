@@ -61,6 +61,8 @@ public:
     // substrings, then the rest, each group in name order.
     void setFilter(const QString& text);
     const QString& filter() const { return filter_; }
+    // An entry that would show but for the filter.
+    bool filteredOut(const QByteArray& name) const;
     // Marks every visible row whose name matches the glob.
     void markGlob(const QString& pattern, bool on);
 
