@@ -193,6 +193,11 @@ void ListView::showColumnMenu(const QPoint& pos)
 
 void ListView::mousePressEvent(QMouseEvent* event)
 {
+    // The thumb buttons of a mouse, as in a browser.
+    if (event->button() == Qt::BackButton || event->button() == Qt::ForwardButton) {
+        Q_EMIT commandRequested(event->button() == Qt::BackButton ? keymap::Command::Back : keymap::Command::Forward);
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
         pressPos_ = event->pos();
         pressRow_ = indexAt(event->pos()).row();

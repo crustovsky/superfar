@@ -79,6 +79,8 @@ private Q_SLOTS:
     void totalsAreWalkedAnewWhenAsked();
     void cursorNameIsKeptAndSpent();
     void aVisitIsOneThatGotThere();
+    void backAndForward();
+    void theTrailSkipsWhatIsGone();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -459,6 +461,97 @@ void TabTest::aVisitIsOneThatGotThere()
     QCOMPARE(visits.count(), 2);
 }
 
+void TabTest::backAndForward()
+{
+    // A tab had no way back to the folder it showed a moment ago (#216).
+    QVERIFY(QDir().mkpath(root_ + "/other/deep"));
+    Tab tab(services_);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QVERIFY(!tab.canGoBack());
+    QVERIFY(!tab.canGoForward());
+    tab.goBack();  // nothing behind: nothing happens
+    QCOMPARE(tab.location(), loc(root_));
+
+    // Leave with the cursor on b.txt and a mark on a.txt.
+    load(tab, [&] { tab.reloadWithCursor("a.txt"); });
+    QCOMPARE(tab.currentName(), QByteArray("a.txt"));
+    tab.execute(keymap::Command::Mark);
+    QCOMPARE(tab.currentName(), QByteArray("b.txt"));
+    QVERIFY(!tab.canGoBack());  // a reload is not a move
+
+    load(tab, [&] { tab.navigate(loc(root_ + "/other/deep")); });
+    load(tab, [&] { tab.goUp(); });
+    QCOMPARE(tab.location(), loc(root_ + "/other"));
+    QVERIFY(!tab.canGoForward());
+
+    QSignalSpy visits(&tab, &Tab::navigated);
+    load(tab, [&] { tab.execute(keymap::Command::Back); });
+    QCOMPARE(tab.location(), loc(root_ + "/other/deep"));
+    QCOMPARE(visits.count(), 1);
+    load(tab, [&] { tab.execute(keymap::Command::Back); });
+    QCOMPARE(tab.location(), loc(root_));
+    QCOMPARE(tab.currentName(), QByteArray("b.txt"));
+    QCOMPARE(tab.markedCount(), 1);
+    QVERIFY(!tab.canGoBack());
+
+    load(tab, [&] { tab.execute(keymap::Command::Forward); });
+    QCOMPARE(tab.location(), loc(root_ + "/other/deep"));
+    load(tab, [&] { tab.goForward(); });
+    QCOMPARE(tab.location(), loc(root_ + "/other"));
+    QCOMPARE(tab.currentName(), QByteArray("deep"));  // where going up had put it
+    QVERIFY(!tab.canGoForward());
+
+    // Somewhere else from the middle of the trail: what was ahead is dropped.
+    load(tab, [&] { tab.goBack(); });
+    QVERIFY(tab.canGoForward());
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    QVERIFY(!tab.canGoForward());
+    load(tab, [&] { tab.goBack(); });
+    QCOMPARE(tab.location(), loc(root_ + "/other/deep"));
+
+    // The same folder again is not a stop.
+    load(tab, [&] { tab.navigate(loc(root_ + "/other/deep")); });
+    load(tab, [&] { tab.goBack(); });
+    QCOMPARE(tab.location(), loc(root_));
+
+    // A locked tab stays, the stop opens beside it and the trail is kept.
+    load(tab, [&] { tab.goForward(); });
+    tab.setLocked(true);
+    QSignalSpy elsewhere(&tab, &Tab::openInNewTab);
+    tab.goBack();
+    QCOMPARE(elsewhere.count(), 1);
+    QCOMPARE(elsewhere.first().at(0).value<core::Location>(), loc(root_));
+    QCOMPARE(elsewhere.first().at(1).toByteArray(), QByteArray("b.txt"));
+    QCOMPARE(tab.location(), loc(root_ + "/other/deep"));
+    QVERIFY(tab.canGoBack());
+}
+
+void TabTest::theTrailSkipsWhatIsGone()
+{
+    QVERIFY(QDir().mkpath(root_ + "/gone"));
+    Tab tab(services_);
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    load(tab, [&] { tab.navigate(loc(root_ + "/gone")); });
+    load(tab, [&] { tab.navigate(loc(tmp_.path())); });
+
+    // A path that is not there leaves no stop: the tab fell back to
+    // where it was (the nearest folder that exists).
+    load(tab, [&] { tab.navigate(loc(tmp_.path() + "/no-such-folder")); });
+    QCOMPARE(tab.location(), loc(tmp_.path()));
+
+    // Back to a folder deleted meanwhile: the tab falls back to its
+    // parent, the dead stop is dropped and the next step is the one
+    // before it.
+    QVERIFY(QDir(root_ + "/gone").removeRecursively());
+    load(tab, [&] { tab.goBack(); });
+    QCOMPARE(tab.location(), loc(root_));
+    load(tab, [&] { tab.goBack(); });
+    QCOMPARE(tab.location(), loc(tmp_.path()));
+    load(tab, [&] { tab.goBack(); });
+    QCOMPARE(tab.location(), loc(root_ + "/sub"));
+    QVERIFY(!tab.canGoBack());
+}
+
 void TabTest::cursorNameIsKeptAndSpent()
 {
     // A tab restored with thumbnails on came back with the cursor on the
@@ -581,6 +674,15 @@ void TabTest::marksAcrossAnArchive()
     QVERIFY(!tab.isArchive());
     QCOMPARE(markedNames(tab), QStringList({"a.txt"}));
     QCOMPARE(tab.currentName(), QByteArray("demo.zip"));
+
+    // The archive is a stop on the trail like a folder (#216).
+    load(tab, [&] { tab.goBack(); });
+    QVERIFY(tab.isArchive());
+    QCOMPARE(tab.archiveDepth(), 0);
+    load(tab, [&] { tab.goBack(); });
+    QVERIFY(!tab.isArchive());
+    QCOMPARE(tab.location(), loc(root_));
+    QVERIFY(tab.canGoForward());
 }
 
 void TabTest::cursorRowSpansTheList()

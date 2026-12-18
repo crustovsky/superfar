@@ -83,6 +83,8 @@ enum class Command {
     Redo,              // Ctrl+Shift+Z: do it again
     ToggleHighlight,   // Ctrl+F9: syntax colours in the viewer and the preview
     OpenTerminal,      // Alt+F3: the default terminal in the tab's folder
+    Back,              // Alt+Left: the folder this tab showed before
+    Forward,           // Alt+Right: and the one it came back from
 };
 
 Command lookup(const QKeySequence& key);

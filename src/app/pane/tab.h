@@ -12,6 +12,7 @@
 #include "core/space.h"
 #include "core/unixattrs.h"
 #include "keymap.h"
+#include "pane/history.h"
 #include "pane/markstore.h"
 
 #include <QSet>
@@ -56,6 +57,11 @@ public:
     void reload();  // same folder again, keeping cursor, marks and scroll
     void reloadWithCursor(const QByteArray& name);
     void goUp();
+    // Along the trail of folders this tab showed; nothing at its ends.
+    void goBack() { travel(-1); }
+    void goForward() { travel(1); }
+    bool canGoBack() const { return history_.back(); }
+    bool canGoForward() const { return history_.forward(); }
     // Where the cursor goes once the running load ends.
     void setCursorOnLoad(const QByteArray& name) { cursorName_ = name; }
     QByteArray currentName() const;  // raw name under the cursor, empty when none
@@ -137,6 +143,8 @@ Q_SIGNALS:
 
 private:
     void load(const core::Location& dir);
+    void travel(int step);
+    History::Stop stop() const;  // where the tab is, for the trail
     void onBatch(quint64 generation, std::vector<core::Entry> entries);
     void onFinished(quint64 generation);
     void onFailed(quint64 generation, const QString& error, core::ListFailure why);
@@ -185,6 +193,7 @@ private:
     QByteArray cursorName_;       // where the cursor goes once the load ends
     QSet<QByteArray> pendingMarks_;  // marks to restore once the load ends (a reload)
     MarkStore marks_;                // marks of folders left behind
+    History history_;
     QString spaceText_;
     int scrollValue_ = -1;  // restored after a reload
     int cursorRow_ = -1;    // the cursor's row before a reload, for when its name is gone

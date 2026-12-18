@@ -166,6 +166,7 @@ private Q_SLOTS:
     void upFromALockedTab();
     void propertiesOverDBus();
     void revealFromALockedTab();
+    void backAndForwardKeys();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -1561,6 +1562,44 @@ void WindowTest::hiddenTreeNotesOnlyWhatItLoaded()
     window_->execute(Command::ToggleTree);
     QTRY_VERIFY(tree()->isVisible());
     QCOMPARE(tree()->notedWhileHidden(), 0);
+}
+
+void WindowTest::backAndForwardKeys()
+{
+    // The trail of a tab, from the keys other managers have it on, from
+    // the fifth layer of the bar and from a mouse's thumb buttons (#216).
+    Tab* tab = left()->activeTab();
+    tab->navigate(loc(a_ + "/sub"));
+    QTRY_COMPARE(tab->location(), loc(a_ + "/sub"));
+    QTRY_VERIFY(tab->view()->hasFocus());
+    QTRY_VERIFY(tab->canGoBack());  // a stop is counted when the tab gets there
+    QTest::keyClick(tab->view(), Qt::Key_Left, Qt::AltModifier);
+    QTRY_COMPARE(tab->location(), loc(a_));
+    QTRY_VERIFY(tab->canGoForward());
+    QTest::keyClick(tab->view(), Qt::Key_F2, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_COMPARE(tab->location(), loc(a_ + "/sub"));
+    QTRY_VERIFY(tab->canGoBack());
+    QTest::mouseClick(tab->view()->viewport(), Qt::BackButton);
+    QTRY_COMPARE(tab->location(), loc(a_));
+    QTRY_VERIFY(tab->canGoForward());
+    QTest::mouseClick(tab->view()->viewport(), Qt::ForwardButton);
+    QTRY_COMPARE(tab->location(), loc(a_ + "/sub"));
+
+    // The bar names the layer and what is on it.
+    const auto* bar = window_->findChild<FuncBar*>();
+    const QList<QToolButton*> buttons = bar->findChildren<QToolButton*>();
+    QTest::keyPress(tab->view(), Qt::Key_Control);
+    QTest::keyPress(tab->view(), Qt::Key_Shift, Qt::ControlModifier);
+    QCOMPARE(bar->findChild<QLabel*>()->text(), QStringLiteral("Ctrl+Shift"));
+    QCOMPARE(buttons[0]->text(), QStringLiteral("F1 Back"));
+    QCOMPARE(buttons[1]->text(), QStringLiteral("F2 Forward"));
+    QVERIFY(buttons[0]->isEnabled());
+    QVERIFY(!buttons[9]->isEnabled());
+    QTest::keyRelease(tab->view(), Qt::Key_Shift, Qt::ControlModifier);
+    QTest::keyRelease(tab->view(), Qt::Key_Control);
+
+    // The other pane's tab has a trail of its own.
+    QVERIFY(!right()->activeTab()->canGoBack());
 }
 
 void WindowTest::revealFromALockedTab()

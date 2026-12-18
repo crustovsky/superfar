@@ -18,8 +18,8 @@ These are the product. When in doubt, they win.
 
 1. **Dual pane is the default.** Two panes always open; Ctrl+F1 / Ctrl+F2
    hide the left / right pane.
-2. **Tabs per pane.** A tab owns its folder, sort, filter, selection
-   and cursor. Tabs are restored on start.
+2. **Tabs per pane.** A tab owns its folder, sort, filter, selection,
+   cursor and trail (back, forward). Tabs are restored on start.
 3. **The active pane is unmistakable.** Each pane has its own path bar,
    tab strip (at the bottom, Opus style) and status line. The active pane
    gets an accent border and highlighted path bar; the inactive pane shows
@@ -27,7 +27,7 @@ These are the product. When in doubt, they win.
 4. **Folder tree on the left.** One tree for the window that follows the
    active tab of the active pane. Selecting a folder navigates that tab.
 5. **Function key bar, not menus.** A clickable bar at the bottom shows
-   F1 to F10 with their actions; holding Shift, Ctrl or Alt relabels it.
+   F1 to F10 with their actions; holding Shift, Ctrl, Alt or Ctrl+Shift relabels it.
    The menu bar is hidden; F9 shows it; a right click has a short menu.
 6. **Folder counts and sizes.** Folders show their item count by default on
    local filesystems. An opt-in mode (per tab, toggled from the function
@@ -81,10 +81,10 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 
 ## Keys (FAR-style, remappable)
 
-- Each command has a function key where one fits (the bar shows it),
-  chords second. Shift: the plain key in another form (F9, F10: undo,
-  redo). Ctrl: toggles of what is shown, F1 to F4 the window, F5 to F10
-  the tab. Alt: tools and panels, then marks; Alt+F4 is never bound
+- Each command has a function key where one fits (the bar shows it), chords
+  second. Shift: the plain key in another form (F9, F10: undo, redo). Ctrl: what
+  is shown, F1 to F4 the window, F5 to F10 the tab. Alt: tools, panels, then marks;
+  never Alt+F4. Ctrl+Shift: the overflow, F1 / F2 back and forward (Alt+Left / Right)
 - Tab switches panes; Shift+Tab focuses the tree; Ctrl+T new tab (same
   folder), Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab cycle; Ctrl+F10 (Ctrl+Shift+L)
   locks a tab so navigation opens a new tab (shown as [name])

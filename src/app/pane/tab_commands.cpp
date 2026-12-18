@@ -93,6 +93,12 @@ bool Tab::execute(keymap::Command command)
         else
             goUp();
         return true;
+    case Command::Back:
+        goBack();
+        return true;
+    case Command::Forward:
+        goForward();
+        return true;
     case Command::Activate:
         activate(cur);
         return true;
@@ -130,4 +136,28 @@ bool Tab::execute(keymap::Command command)
     default:
         return false;
     }
+}
+
+History::Stop Tab::stop() const
+{
+    // A row of search results is a path below the root, not a name in it.
+    return {location_, search_.isEmpty() ? currentName() : QByteArray()};
+}
+
+void Tab::travel(int step)
+{
+    const History::Stop* ahead = step < 0 ? history_.back() : history_.forward();
+    if (!ahead)
+        return;
+    const History::Stop to = *ahead;
+    if (locked_) {
+        Q_EMIT openInNewTab(to.dir, to.cursor);  // the trail stays as it is
+        return;
+    }
+    stashMarks();
+    pendingMarks_.clear();
+    cursorName_ = to.cursor;
+    history_.leave(stop(), step);
+    load(to.dir);
+    visiting_ = true;
 }

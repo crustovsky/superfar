@@ -96,6 +96,7 @@ void Tab::navigate(const core::Location& dir)
     }
     stashMarks();
     pendingMarks_.clear();
+    history_.leave(stop());
     load(dir);
     visiting_ = location_.isValid();  // told once it is there: a typed path may not exist
 }
@@ -391,6 +392,7 @@ void Tab::onFinished(quint64 generation)
     monitor_->watch(location_, listing_->stamp());
     if (benchReporter_)
         bench::mark("loaded");
+    history_.arrived(location_);
     if (std::exchange(visiting_, false))
         Q_EMIT navigated(location_);
     Q_EMIT loaded();
@@ -410,6 +412,7 @@ void Tab::onFailed(quint64 generation, const QString& error, core::ListFailure w
     }
     if (why == core::ListFailure::NotMounted) {
         Q_EMIT statusChanged(error, QString());
+        history_.arrived(location_);  // the tab stays here, and what it left is behind it
         Q_EMIT mountNeeded(location_);
         return;
     }
@@ -439,6 +442,7 @@ void Tab::onFailed(quint64 generation, const QString& error, core::ListFailure w
         // can be opened as administrator when GVfs has the backend, and
         // a refusal that came back from there is polkit's.
         const bool admin = core::admin::isAdmin(location_);
+        history_.arrived(location_);
         Q_EMIT statusChanged(admin ? core::admin::refusal(error) : error, QString());
         if (location_.isNative() && core::admin::available())
             Q_EMIT adminNeeded(location_);
@@ -450,6 +454,7 @@ void Tab::onFailed(quint64 generation, const QString& error, core::ListFailure w
     }
     // The folder is there but cannot be read: say so and stay, Backspace
     // goes up.
+    history_.arrived(location_);
     Q_EMIT statusChanged(error, QString());
 }
 
