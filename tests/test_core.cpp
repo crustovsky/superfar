@@ -1508,6 +1508,34 @@ void CoreTest::archiveListing()
     QCOMPARE(entries[3].path, QByteArray("src/link"));
     QCOMPARE(QDateTime::fromSecsSinceEpoch(entries[3].modified).date(), QDate(2021, 1, 5));
 
+    // As bsdtar printed them (#162): an owner and a group of two words
+    // (every line was skipped, the archive opened empty), a hard link
+    // (it was named "a.txt link to b.txt"), names that begin with a
+    // space, and names that hold the words a link is cut at.
+    const auto odd = core::parseArchiveListing(
+        "drwxr-xr-x  0 domain users domain users 0 Dec 18 11:54 ./\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec 18 11:54 ./a link to b\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec 18 11:54 ./ lead.txt\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec  8  2024  top lead.txt\n"
+        "lrwxrwxrwx  0 domain users domain users 0 Dec 18 11:54 ./s.txt -> a.txt\n"
+        "-rw-r--r--  0 domain users domain users 3 Dec 18 11:54 ./b.txt\n"
+        "hrw-r--r--  0 domain users domain users 0 Dec 18 11:54 ./a.txt link to ./b.txt\n"
+        "hrw-r--r--  0 domain users domain users 0 Dec 18 11:54 ./c link to d link to ./a link to b\n"
+        "-rw-r--r--  0 domain users domain users 2 Dec 18 11:54 ./d/x -> y\n"
+        "-rw-r--r--  0 1000   1000        7 Jan  1 00:00 Dec 18 11:54 odd name\n"
+        "brw-rw----  0 root   disk      8,1 Dec 18 11:54 dev/sda1\n"
+        "-rw-r--r--  0 a b c d e f g h i j k l m n o p q r s t u v w x y z 1 Dec 18 11:54 lost\n", 2026);
+    QList<QByteArray> names;
+    for (const auto& e : odd)
+        names << e.path;
+    QCOMPARE(names, QList<QByteArray>({"a link to b", " lead.txt", " top lead.txt", "s.txt", "b.txt", "a.txt", "c link to d",
+                                       "d/x -> y", "Dec 18 11:54 odd name", "dev/sda1"}));
+    QCOMPARE(odd[0].size, 2u);
+    QCOMPARE(QDateTime::fromSecsSinceEpoch(odd[2].modified).date(), QDate(2024, 12, 8));
+    QVERIFY(odd[3].symlink);
+    QCOMPARE(odd[8].size, 7u);
+    QCOMPARE(QDateTime::fromSecsSinceEpoch(odd[8].modified).date().month(), 1);
+
     // What the preview says: everything under one folder, with the
     // folders a path implies counted once.
     core::ArchiveSummary s = core::summarizeArchive(entries);
