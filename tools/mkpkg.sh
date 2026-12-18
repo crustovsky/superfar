@@ -8,3 +8,6 @@ ver=$(sed -n 's/^pkgver=//p' packaging/aur/PKGBUILD)
 git archive --format=tar.gz --prefix="superfar-$ver/" -o "packaging/aur/superfar-$ver.tar.gz" HEAD
 cd packaging/aur
 makepkg --noconfirm --skipchecksums --force --cleanbuild "$@"
+# makepkg's work folders hold a copy of the tree, CLAUDE.md included, which a
+# coding session would load as the rules of whatever was packaged last.
+rm -rf src pkg
