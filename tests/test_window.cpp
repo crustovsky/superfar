@@ -3,6 +3,7 @@
 // unnoticed before: the tree's keys and drops reaching the window, the
 // tab strip's and the tree's right-click menus, the column list driven
 // from the keyboard, the function bar's layers.
+#include "packpanel.h"
 #include "syncpanel.h"
 #include "attributesedit.h"
 #include "config.h"
@@ -26,6 +27,7 @@
 #include "viewer.h"
 
 #include <utime.h>
+#include <QComboBox>
 #include <QTreeWidget>
 #include <QApplication>
 #include <QCheckBox>
@@ -150,6 +152,7 @@ private Q_SLOTS:
     void extractWholeArchives();
     void abortAtAQuestion();
     void syncPanel();
+    void packPanelEnterPacksOnce();
     void archivePasswords();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
@@ -1055,6 +1058,33 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::packPanelEnterPacksOnce()
+{
+    // Enter in the name field reached the panel twice: two jobs writing
+    // one archive (#146).
+    window_->execute(Command::Pack);
+    auto* panel = left()->findChild<PackPanel*>();
+    QVERIFY(panel && panel->isVisible());
+    QSignalSpy accepted(panel, &PackPanel::accepted);
+    QVERIFY(qobject_cast<QLineEdit*>(QApplication::focusWidget()));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+    QCOMPARE(accepted.count(), 1);
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QTRY_VERIFY(!panel->isVisible());
+    const QStringList made = QDir(b_).entryList({QStringLiteral("*.zip"), QStringLiteral("*.tar.*"), QStringLiteral("*.7z")});
+    QCOMPARE(made.size(), 1);
+    QVERIFY(QFile::remove(b_ + '/' + made.first()));
+    // From a combo box as well.
+    window_->execute(Command::Pack);
+    QVERIFY(panel->isVisible());
+    accepted.clear();
+    auto* combo = panel->findChild<QComboBox*>();
+    combo->setFocus();
+    QTest::keyClick(combo, Qt::Key_Return);
+    QCOMPARE(accepted.count(), 1);
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
 }
 
 void WindowTest::syncPanel()
