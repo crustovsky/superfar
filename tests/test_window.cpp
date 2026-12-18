@@ -8,6 +8,7 @@
 #include "syncpanel.h"
 #include "attributesedit.h"
 #include "config.h"
+#include "fm1.h"
 #include "funcbar.h"
 #include "imageview.h"
 #include "highlight.h"
@@ -23,6 +24,7 @@
 #include "pane/pane.h"
 #include "pane/tabbar.h"
 #include "preview.h"
+#include "properties.h"
 #include "tree.h"
 #include "uris.h"
 #include "videoplay.h"
@@ -31,6 +33,7 @@
 #include <utime.h>
 #include <QComboBox>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QApplication>
 #include <QCheckBox>
 #include <QContextMenuEvent>
@@ -159,6 +162,7 @@ private Q_SLOTS:
     void oneKeyTwoLines();
     void viewerLoadsOnInAOneLineFile();
     void upFromALockedTab();
+    void propertiesOverDBus();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1469,6 +1473,26 @@ void WindowTest::viewerLoadsOnInAOneLineFile()
     QCOMPARE(shown.count(QChar(0xfffd)), 0);
     QCOMPARE(shown.at(kWindow - 1), QChar(0xe9));
     QTest::keyClick(text, Qt::Key_Escape);
+}
+
+void WindowTest::propertiesOverDBus()
+{
+    // org.freedesktop.FileManager1.ShowItemProperties only revealed the
+    // item ("No properties panel yet"); the panel has been there since
+    // 0.8 (#173). The adaptor is called as the bus would call it.
+    auto* service = new FileManager1(window_.get());  // the window's child, as when published
+    const QString uri = QUrl::fromLocalFile(a_ + "/two.txt").toString();
+    QVERIFY(QMetaObject::invokeMethod(service, "ShowItemProperties", Q_ARG(QStringList, {uri}), Q_ARG(QString, QString())));
+    auto* panel = left()->findChild<PropertiesPanel*>();
+    QVERIFY(panel);
+    QVERIFY(panel->isVisible());
+    QTRY_COMPARE(left()->activeTab()->currentName(), QByteArray("two.txt"));  // and revealed behind it
+    bool named = false;
+    for (const QLabel* label : panel->findChildren<QLabel*>())
+        named = named || label->text().contains(QStringLiteral("two.txt"));
+    QVERIFY(named);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    QTRY_VERIFY(!panel->isVisible());
 }
 
 void WindowTest::upFromALockedTab()

@@ -34,10 +34,12 @@ int main(int argc, char** argv)
     parser.setApplicationDescription(QStringLiteral("Dual-pane file manager"));
     parser.addHelpOption();
     parser.addVersionOption();
-    parser.addPositionalArgument(QStringLiteral("left"), QStringLiteral("Folder for the left pane"));
-    parser.addPositionalArgument(QStringLiteral("right"), QStringLiteral("Folder for the right pane"), QStringLiteral("[right]"));
-    QCommandLineOption baseline(QStringLiteral("baseline"),
-                                QStringLiteral("Open an empty window, for tools/bench.sh"));
+    // Both optional: without them the session comes back.
+    parser.addPositionalArgument(QStringLiteral("left"), QStringLiteral("Folder for the left pane"), QStringLiteral("[left"));
+    parser.addPositionalArgument(QStringLiteral("right"), QStringLiteral("Folder for the right pane"), QStringLiteral("[right]]"));
+    // For tools/bench.sh, not for the help: an empty window to measure against.
+    QCommandLineOption baseline(QStringLiteral("baseline"), QStringLiteral("Open an empty window"));
+    baseline.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOption(baseline);
     parser.process(app);
 

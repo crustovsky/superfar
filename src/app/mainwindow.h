@@ -37,6 +37,7 @@ public:
     // holding the item with the cursor on it, and raise the window.
     void showFolder(const core::Location& dir);
     void showItem(const core::Location& item);
+    void showItemProperties(const std::vector<core::Location>& items);
     // A line for the active pane's status, for a moment.
     void showMessage(const QString& text);
     // For the dev aids in devaids.cpp.

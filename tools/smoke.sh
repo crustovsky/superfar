@@ -141,7 +141,7 @@ fi
 if [ -d /usr/share/mime ]; then
     # An image in the preview: 100% and back, twice over.
     mkdir -p "$T/img" "$T/mime" && ln -sfn /usr/share/mime "$T/mime/mime"
-    cp "$(dirname "$0")/../docs/icon.png" "$T/img/" 2> /dev/null || cp "$(dirname "$0")"/../docs/screenshots/preview.png "$T/img/"
+    cp "$(dirname "$0")"/../docs/screenshots/preview.png "$T/img/"
     XDG_DATA_DIRS=$T/mime
     run zoom "Ctrl+Q;Ctrl+0;Ctrl+0;Ctrl+0;Escape" 4000 "$T/img" "$T/b"
     XDG_DATA_DIRS=$T/data

@@ -66,6 +66,9 @@ public:
     void openPack(const core::Location& other);
     bool hasOverlay() const { return overlay_ != nullptr; }
     // A job changed what the properties panel shows: it reads again.
+    // The properties panel for these items, wherever they are: the
+    // marked ones on Alt+F2, the ones another program names over D-Bus.
+    void showProperties(const std::vector<core::Location>& items);
     void refreshProperties();
     // Syntax colours were switched: the viewer follows.
     void rehighlight();

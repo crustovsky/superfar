@@ -18,8 +18,8 @@ These are the product. When in doubt, they win.
 
 1. **Dual pane is the default.** Two panes always open; Ctrl+F1 / Ctrl+F2
    hide the left / right pane.
-2. **Tabs per pane.** A tab owns its folder, history, sort, filter,
-   selection and cursor. Tabs are restored on start.
+2. **Tabs per pane.** A tab owns its folder, sort, filter, selection
+   and cursor. Tabs are restored on start.
 3. **The active pane is unmistakable.** Each pane has its own path bar,
    tab strip (at the bottom, Opus style) and status line. The active pane gets an accent border and
    highlighted path bar; the inactive pane shows its cursor as an outline
@@ -137,16 +137,17 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Tree roots: filesystem, trash, GTK bookmarks, mounts and volumes.
   Choosing a volume mounts it; F8 on a mount in the tree unmounts it
 - Ctrl+Space focuses the command line, which runs in the active tab's
-  directory in a terminal (xdg-terminal-exec, else $TERMINAL) and holds the
-  window until Enter; Ctrl+Enter inserts the name; Alt+F3 that terminal there
+  directory in a terminal (xdg-terminal-exec, else $TERMINAL, else a known
+  one) and holds the window until Enter; Ctrl+Enter inserts the name; Alt+F3
+  that terminal there
 - Ctrl+F4 (Ctrl+Q) preview (Ctrl+Home / PgUp / PgDown / End page a PDF or
   seek, Ctrl+P plays, Ctrl+M mutes video, Ctrl+0 zooms); Ctrl+C / X / V cross apps
 
 ## Config
 
 `~/.config/superfar/superfar.ini` is the user's: written with defaults on
-first run, then touched only to add a new command's line or update one
-still at an old default. `[keys]` has one line per command (`Copy=F5`,
+first run, then touched once per version, as text, only to add a new
+command's line or move one still at an old default. `[keys]` has one line per command (`Copy=F5`,
 `GoUp="Backspace;Left"`; empty unbinds). `[columns/left]` and
 `[columns/right]` seed a pane with `order=` and `hidden=`. `[layout]` has
 `split=side-by-side|stacked` and `preview=borrow|third`.
@@ -207,7 +208,7 @@ src/app/
   mainwindow*.cpp     tree, two panes, preview, keys; _jobs, _prompts, _session
   tree.cpp            QTreeView over a lazy model, folders only
   pane/pane.cpp       tab strip, active tab, path bar, status line
-  pane/tab*.cpp       one folder view: location, history, filter, marks
+  pane/tab*.cpp       one folder view: location, filter, marks, find results
   pane/listmodel*.cpp QAbstractTableModel over core's vector<Entry>
   pane/columns.cpp    the column table: name, label, width, default, sort
   pane/delegate.cpp   row painting: cursor outline, marks, palette roles
@@ -307,7 +308,7 @@ not the gate to loosen. A milestone is not done while it misses a gate.
 ## Milestones
 
 All twelve are done (tags m1 to m12 carry the rationale). Since then work is
-GitHub issues, released as 0.x.y. Next: the AUR package. Later: multi-folder
+GitHub issues, released as 0.x.y and to the AUR. Later: multi-folder
 create, Opus style (F7 takes one folder per line, a/b/c makes the path,
 cursor on the first); inline folder expanders; translations after 1.0.
 

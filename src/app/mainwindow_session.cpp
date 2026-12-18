@@ -78,6 +78,14 @@ void MainWindow::showItem(const core::Location& item)
     raiseWindow();
 }
 
+void MainWindow::showItemProperties(const std::vector<core::Location>& items)
+{
+    if (items.empty())
+        return;
+    showItem(items.front());  // the list behind the panel shows where they are
+    active_->showProperties(items);
+}
+
 void MainWindow::raiseWindow()
 {
     show();

@@ -382,6 +382,22 @@ void Pane::openPack(const core::Location& other)
     pack_->setFocus();
 }
 
+void Pane::showProperties(const std::vector<core::Location>& items)
+{
+    if (items.empty())
+        return;
+    if (!props_) {
+        props_ = new PropertiesPanel(services_.sizes, this);
+        connect(props_, &PropertiesPanel::closed, this, &Pane::closeOwnOverlay);
+        connect(props_, &PropertiesPanel::message, this, &Pane::showMessage);
+        connect(props_, &PropertiesPanel::applyRequested, this, &Pane::attributesRequested);
+    }
+    props_->offerQueue(services_.jobs && services_.jobs->busy());
+    props_->show(items);
+    setOverlay(props_);
+    props_->setFocus();
+}
+
 void Pane::refreshProperties()
 {
     if (props_ && overlay_ == props_)
@@ -505,19 +521,7 @@ bool Pane::execute(keymap::Command command)
     }
     case Command::Properties: {
         Tab* tab = activeTab();
-        const auto items = tab ? tab->selectedLocations() : std::vector<core::Location>();
-        if (items.empty())
-            return true;
-        if (!props_) {
-            props_ = new PropertiesPanel(services_.sizes, this);
-            connect(props_, &PropertiesPanel::closed, this, &Pane::closeOwnOverlay);
-            connect(props_, &PropertiesPanel::message, this, &Pane::showMessage);
-            connect(props_, &PropertiesPanel::applyRequested, this, &Pane::attributesRequested);
-        }
-        props_->offerQueue(services_.jobs && services_.jobs->busy());
-        props_->show(items);
-        setOverlay(props_);
-        props_->setFocus();
+        showProperties(tab ? tab->selectedLocations() : std::vector<core::Location>());
         return true;
     }
     case Command::Help:

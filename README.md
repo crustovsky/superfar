@@ -27,9 +27,13 @@ you can see in the bar at the bottom.
 
 ## Install
 
-Each [release](https://github.com/crustovsky/superfar/releases) carries
-two files, both built on Arch and needing its library generation (Qt
-6.12, glib 2.90 and glycin 2 or newer):
+On Arch it is in the AUR as
+[superfar](https://aur.archlinux.org/packages/superfar), built from the
+release's source: `paru -S superfar`, or `makepkg -si` in a clone.
+
+Each [release](https://github.com/crustovsky/superfar/releases) also
+carries two files, both built on Arch and needing its library generation
+(Qt 6.12, glib 2.90 and glycin 2 or newer):
 
 - a pacman package: `pacman -U superfar-*.pkg.tar.zst`
 - a binary tarball whose `install.sh` copies it under `~/.local` or a
@@ -55,7 +59,7 @@ thumbnail; nothing else changes.
 | ffmpeg, ffprobe and ffplay | video (with its sound) and audio in the preview |
 | bat (0.25 or newer) | syntax colours in the viewer and the preview |
 | gvfs | the trash, mounts and network shares; going on as administrator (with a polkit agent running) |
-| xdg-terminal-exec or `$TERMINAL` | F4, the command line and Alt+F3 |
+| a terminal: xdg-terminal-exec, else `$TERMINAL`, else the first found of kitty, foot, alacritty, wezterm, ghostty, konsole, xterm | F4, the command line and Alt+F3 |
 
 ## Features
 
@@ -64,7 +68,7 @@ thumbnail; nothing else changes.
 | | What you get | Where |
 |---|---|---|
 | **Two panes** | Always open, each with its own path bar, tabs and status line; the active one is unmistakable. | Tab, Ctrl+F1, Ctrl+F2 |
-| **Tabs** | A tab owns its folder, history, sort, filter, marks and cursor. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10 |
+| **Tabs** | A tab owns its folder, sort, filter, marks and cursor. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10 |
 | **Folder tree** | One tree that follows the active tab: the filesystem, the trash, your GTK bookmarks, mounts and the network. | Shift+Tab, Ctrl+F3 |
 | **Function key bar** | F1 to F10 with what they do, relabelled while Shift, Ctrl or Alt is held. The menu bar stays out of the way until F9, and a right click offers the same commands for what is under the pointer. | always on screen |
 | **Columns** | Size, Items, Modified, Permissions, Owner. Drag a header to reorder, right click it to choose; each pane keeps its own. Size, count and date are never cut short. | Ctrl+F8, the header |
@@ -165,7 +169,7 @@ The rest is not on the bar:
 | Tab, Shift+Tab | switch panes, focus the tree |
 | Enter, Right | open with the default app; enter a folder or an archive |
 | Backspace, Left | go up |
-| any text | filters the current tab; Backspace edits the filter while one is set |
+| any text | filters the current tab; Backspace edits the filter while one is set. The filter stays while the folder changes under it |
 | Insert, Shift+Down, Shift+Up | mark and move down, or up |
 | Space, Ctrl+A, Ctrl+Shift+A | mark (while no filter is set), mark all, clear the marks |
 | Esc | clear the filter, close the viewer or panel, close the preview, then clear the marks |
@@ -250,7 +254,7 @@ from the second:
 
 | File | Holds | Written by |
 |---|---|---|
-| `~/.config/superfar/superfar.ini` | keys, a starting point for the columns, layout choices | you; the app writes the default keys on first run, adds a line when a version brings a new command, and updates a line still at an old default |
+| `~/.config/superfar/superfar.ini` | keys, a starting point for the columns, layout choices | you; the app writes the default keys on first run and, once after an update, adds the lines of new commands and moves a line still at an old default. It edits those lines only: comments, order and everything else stay as you wrote them |
 | `~/.local/state/superfar/state.ini` | the session, the folder history, window and splitter sizes, each pane's columns | the app |
 
 ```ini
@@ -265,7 +269,9 @@ preview=borrow
 
 - `[keys]` has one line per command. A line with more than one key
   needs its quotes, since an unquoted semicolon starts a comment; an
-  empty value unbinds the command.
+  empty value unbinds the command. A key given to two commands goes to
+  the one whose line you changed, else to the first of the two; the
+  window says which on start.
 - `[layout]`: `split` is `side-by-side` or `stacked`; `preview` is
   `borrow` (the other pane) or `third` (a slot of its own).
 - `[columns/left]` and `[columns/right]`: see [Columns](#columns).

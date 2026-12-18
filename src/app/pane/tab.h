@@ -1,5 +1,5 @@
 // One folder view inside a pane: the location, its listing, the model and
-// the list view. History and filter land here in later milestones.
+// the list view. It holds the quick filter and the marks too.
 #pragma once
 
 #include "core/archive.h"
