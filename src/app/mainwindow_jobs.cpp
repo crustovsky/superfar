@@ -201,9 +201,11 @@ void MainWindow::runJob(core::Job* job, const QPointer<Tab>& source, const core:
         if (source)
             source->clearMarks(marksOf);  // live, or kept for the tab's return
         refreshAt(sourceDir);
-        refreshAt(destination);
         tree_->refresh(sourceDir);
-        tree_->refresh(destination);
+        if (destination != sourceDir) {  // a trash or a delete names one folder twice
+            refreshAt(destination);
+            tree_->refresh(destination);
+        }
     });
     strip_->addJob(job, queued);
 }

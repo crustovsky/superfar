@@ -101,47 +101,24 @@ void Tab::navigate(const core::Location& dir)
 
 void Tab::reload()
 {
-    pendingMarks_ = model_->markedNames();
-    cursorName_ = currentName();
-    cursorRow_ = view_->currentIndex().row();
-    scrollValue_ = view_->verticalScrollBar()->value();
+    if (loading_) {
+        // The rows were just thrown away for the load that is running, and
+        // what it is to restore is all there is of the cursor and the
+        // marks: saving again would save nothing over it. Only what was
+        // done to the rows that have come since is added.
+        keepWhatWasDone();
+    } else {
+        pendingMarks_ = model_->markedNames();
+        cursorName_ = currentName();
+        cursorRow_ = view_->currentIndex().row();
+        scrollValue_ = view_->verticalScrollBar()->value();
+    }
     if (!search_.isEmpty())
         search(location_, search_);
     else if (isArchive())
         showArchiveDir(archiveDir_);  // the listing is in hand; stay in this folder
     else
         load(location_);
-}
-
-void Tab::search(const core::Location& root, const QString& pattern)
-{
-    if (!root.isValid() || pattern.isEmpty())
-        return;
-    ++generation_;
-    listing_->cancel();
-    monitor_->stop();
-    location_ = root;
-    search_ = pattern;
-    spaceText_.clear();
-    model_->setFilter(QString());
-    model_->reset(root);
-    finder_->start(root, pattern, generation_);
-    Q_EMIT locationChanged(location_);
-    Q_EMIT statusChanged(tr("Searching for %1").arg(pattern), QString());
-}
-
-void Tab::onSearchFinished(quint64 generation, quint64 scanned)
-{
-    if (generation != generation_)
-        return;
-    keepWhatWasDone();
-    model_->finishLoad();
-    restoreMarks();
-    placeCursor();
-    Q_EMIT statusChanged(tr("%1 for %2, %3 scanned").arg(counted(model_->rowCount(), tr("match"), tr("matches")), search_,
-                                                             counted(static_cast<qint64>(scanned), tr("entry"), tr("entries"))),
-                         QString());
-    Q_EMIT loaded();
 }
 
 void Tab::reloadWithCursor(const QByteArray& name)
@@ -256,6 +233,7 @@ void Tab::load(const core::Location& dir)
     spaceText_.clear();
     model_->setFilter(QString());
     model_->reset(dir);
+    loading_ = true;
     listing_->start(dir, generation_);
     Q_EMIT locationChanged(location_);
     Q_EMIT statusChanged(tr("Loading"), QString());
@@ -391,6 +369,7 @@ void Tab::onFinished(quint64 generation)
     if (generation != generation_)
         return;
     keepWhatWasDone();
+    loading_ = false;
     model_->finishLoad();
     restoreMarks();
     placeCursor();
@@ -406,6 +385,7 @@ void Tab::onFailed(quint64 generation, const QString& error, core::ListFailure w
 {
     if (generation != generation_)
         return;
+    loading_ = false;
     if (why == core::ListFailure::NotDirectory && core::isArchiveName(location_.basename())) {
         enterArchive(location_);
         return;

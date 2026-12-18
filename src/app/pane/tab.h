@@ -187,6 +187,7 @@ private:
     int cursorRow_ = -1;    // the cursor's row before a reload, for when its name is gone
     QByteArray landingName_;  // where the cursor goes when a job removes its item
     bool current_ = true;
+    bool loading_ = false;  // a listing or a search runs; its end restores cursor and marks
     bool dirty_ = false;    // changed while not current or while editing
     bool locked_ = false;
     bool benchReporter_ = false;

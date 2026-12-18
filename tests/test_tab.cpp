@@ -74,6 +74,7 @@ private Q_SLOTS:
     void finishedJobClearsWhileAway();
     void marksAcrossAnArchive();
     void findResultsAreRealPaths();
+    void reloadDuringALoad();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -287,6 +288,51 @@ void TabTest::findResultsAreRealPaths()
     markFirstRows(tab, 1);
     tab.clearMarks(results);  // not this folder's
     QCOMPARE(tab.markedCount(), 1);
+}
+
+void TabTest::reloadDuringALoad()
+{
+    // A second reload on the heels of the first met a model that had just
+    // been emptied, and saved that: no cursor, no marks (#154).
+    for (const char* name : {"c.txt", "d.txt", "e.txt"})
+        write(root_ + '/' + name, "x");
+    Tab tab(services_);
+    tab.resize(600, 400);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    auto* model = qobject_cast<ListModel*>(tab.view()->model());
+    tab.view()->setCurrentIndex(model->index(model->rowOf("b.txt"), 0));
+    tab.execute(keymap::Command::Mark);  // b.txt, and on to c.txt
+    tab.execute(keymap::Command::Mark);
+    QCOMPARE(tab.currentName(), QByteArray("d.txt"));
+    load(tab, [&] {
+        tab.reload();
+        tab.reload();
+    });
+    QCOMPARE(tab.currentName(), QByteArray("d.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "c.txt"}));
+
+    // The cursor's item is gone meanwhile: the same row, not the top (#54).
+    const int row = tab.view()->currentIndex().row();
+    QVERIFY(QFile::remove(root_ + "/d.txt"));
+    load(tab, [&] {
+        tab.reload();
+        tab.reload();
+        tab.reload();
+    });
+    QCOMPARE(tab.view()->currentIndex().row(), row);
+    QCOMPARE(tab.currentName(), QByteArray("e.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"b.txt", "c.txt"}));
+
+    // The results of a search are reloaded the same way.
+    load(tab, [&] { tab.search(loc(root_), QStringLiteral("txt")); });
+    tab.view()->setCurrentIndex(model->index(model->rowOf("c.txt"), 0));
+    tab.execute(keymap::Command::Mark);
+    load(tab, [&] {
+        tab.reload();
+        tab.reload();
+    });
+    QCOMPARE(tab.currentName(), QByteArray("e.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"c.txt"}));
 }
 
 void TabTest::marksUnderAFilter()

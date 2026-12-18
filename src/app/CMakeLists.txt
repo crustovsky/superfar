@@ -42,6 +42,7 @@ qt_add_library(superfar_app STATIC
   pane/tabbar.cpp
   pane/tab.cpp
   pane/tab_archive.cpp
+  pane/tab_find.cpp
   pane/tab_marks.cpp
   pane/tab_commands.cpp
   pane/tab_monitor.cpp

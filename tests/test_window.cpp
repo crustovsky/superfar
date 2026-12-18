@@ -155,6 +155,7 @@ private Q_SLOTS:
     void extractWholeArchives();
     void abortAtAQuestion();
     void findResultsPack();
+    void deleteInResultsKeepsTheCursor();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1377,6 +1378,27 @@ void WindowTest::findResultsPack()
     QTRY_COMPARE(found->markedCount(), 0);
     QCOMPARE(found->searchPattern(), QStringLiteral("deep"));
     QTRY_COMPARE(found->entryNames().size(), 2);
+}
+
+void WindowTest::deleteInResultsKeepsTheCursor()
+{
+    // A tab that is not watched (results here; any remote folder) is
+    // reloaded by the job: once, and the cursor stays by its item (#154).
+    write(a_ + "/three.txt", "3");
+    Tab* found = left()->newSearchTab(loc(a_), QStringLiteral("txt"));
+    QTRY_COMPARE(found->entryNames(), QStringList({"one.txt", "three.txt", "two.txt"}));
+    auto* model = qobject_cast<ListModel*>(found->view()->model());
+    found->view()->setCurrentIndex(model->index(1, 0));
+    QSignalSpy loaded(found, &Tab::loaded);
+    window_->execute(Command::DeletePermanent);
+    QTRY_VERIFY(openPrompt());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+    QTRY_VERIFY(!QFile::exists(a_ + "/three.txt"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QTRY_COMPARE(found->entryNames(), QStringList({"one.txt", "two.txt"}));
+    QTest::qWait(100);
+    QCOMPARE(loaded.count(), 1);
+    QCOMPARE(found->currentName(), QByteArray("two.txt"));
 }
 
 void WindowTest::syncPanel()
