@@ -9,6 +9,7 @@
 #include "core/location.h"
 
 #include <QWidget>
+#include <optional>
 #include <vector>
 
 class QCheckBox;
@@ -50,6 +51,9 @@ private:
     core::Comparer* comparer_;
     core::Location left_, right_;
     quint64 generation_ = 0;
+    // The direction a copy was asked for that would replace files not
+    // known to be older: the same button once more goes ahead.
+    std::optional<Direction> armed_;
     std::vector<core::CompareEntry> entries_;
 
     QLabel* title_;

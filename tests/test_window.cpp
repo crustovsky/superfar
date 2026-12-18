@@ -25,6 +25,8 @@
 #include "videoplay.h"
 #include "viewer.h"
 
+#include <utime.h>
+#include <QTreeWidget>
 #include <QApplication>
 #include <QCheckBox>
 #include <QContextMenuEvent>
@@ -70,6 +72,12 @@ QStringList viewerCall()
     QFile f(g_env + "/viewer-call");
     return f.open(QIODevice::ReadOnly)
         ? QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList();
+}
+
+QByteArray read(const QString& path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 
 void write(const QString& path, const QByteArray& content)
@@ -1054,7 +1062,7 @@ void WindowTest::syncPanel()
     // Left is the left pane from either side (#141).
     for (int round = 0; round < 2; ++round) {
         window_->execute(Command::Sync);
-        auto* panel = window_->findChild<SyncPanel*>();
+        auto* panel = (round == 0 ? left() : right())->findChild<SyncPanel*>();
         QVERIFY(panel && panel->isVisible());
         QCOMPARE(panel->left().displayPath(), a_);
         QCOMPARE(panel->right().displayPath(), b_);
@@ -1062,6 +1070,36 @@ void WindowTest::syncPanel()
         QTRY_VERIFY(!panel->isVisible());
         window_->execute(Command::SwitchPane);
     }
+
+    // A copy that would put an older file over a newer one says so
+    // first; the same button again does it (#142).
+    write(a_ + "/both.txt", "old");
+    write(b_ + "/both.txt", "newer");
+    const QByteArray older = QFile::encodeName(a_ + "/both.txt");
+    struct utimbuf then = {1000000000, 1000000000};
+    QCOMPARE(::utime(older.constData(), &then), 0);
+    window_->execute(Command::Sync);
+    auto* panel = left()->findChild<SyncPanel*>();  // each pane has its own
+    QVERIFY(panel && panel->isVisible());
+    auto* table = panel->findChild<QTreeWidget*>();
+    QTRY_VERIFY(table->topLevelItemCount() >= 3);  // both.txt, and what is on one side only
+    auto* toRight = buttonOf<QPushButton>(panel, QStringLiteral("Copy to &right"));
+    toRight->click();
+    QVERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QVERIFY(shows(panel, QStringLiteral("would be replaced")));
+    QCOMPARE(read(b_ + "/both.txt"), QByteArray("newer"));
+    toRight->click();
+    QTRY_COMPARE(read(b_ + "/both.txt"), QByteArray("old"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    // The other way nothing is at risk: the newer one goes over at once.
+    write(b_ + "/both.txt", "newest");
+    panel->compare();
+    QTRY_VERIFY(table->topLevelItemCount() >= 1);
+    QTRY_VERIFY(shows(panel, QStringLiteral("differ")));
+    buttonOf<QPushButton>(panel, QStringLiteral("Copy to &left"))->click();
+    QTRY_COMPARE(read(a_ + "/both.txt"), QByteArray("newest"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QTest::keyClick(panel, Qt::Key_Escape);
 }
 
 void WindowTest::abortAtAQuestion()
