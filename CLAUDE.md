@@ -55,7 +55,7 @@ These are the product. When in doubt, they win.
 
 ## Stack
 
-- C++23, CMake + Ninja, warnings as errors
+- C++23, CMake + Ninja, warnings as errors with `-DSUPERFAR_WERROR=ON` (dev, CI)
 - Qt 6 Widgets only: Core, Gui, Widgets, DBus. No QML, no KDE Frameworks
 - GIO (GLib) for the filesystem: local and remote (GVfs), trash, mounts,
   monitors, MIME, default apps, copy and move. GLib is not GTK (Thunar too)
@@ -296,8 +296,8 @@ not the gate to loosen. A milestone is not done while it misses a gate.
 ## Milestones
 
 All twelve are done (tags m1 to m12 carry the rationale). Since then work is
-GitHub issues, released as 0.x.y and to the AUR. 1.0.0 is cut only when
-no issue and no pull request is open. Translations come after 1.0.
+GitHub issues, released as 0.x.y and to the AUR. 1.0.0 is cut only when no pull
+request and no issue outside the Later milestone is open. Translations after 1.0.
 
 ## Release
 
@@ -311,8 +311,8 @@ A release is three steps, because main only takes pull requests:
 3. `--checksum X.Y.Z` opens the pull request with the tag tarball's checksum
    in the PKGBUILD, which is then copied to the AUR.
 
-Never tag by hand and never move a tag. CI builds the same two files on
-every push, runs ctest and `tools/smoke.sh` (scripted offscreen sessions).
+Never tag by hand and never move a tag. CI builds the same files on every pull
+request and on main, runs ctest and `tools/smoke.sh` (scripted sessions).
 The rules on GitHub are files in `.github/rulesets/`, applied by
 `tools/protect.sh`. simplex and C64UV carry the same files and scripts:
 change all three together.
