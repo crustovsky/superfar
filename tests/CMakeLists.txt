@@ -6,6 +6,8 @@ add_test(NAME core COMMAND test_core)
 qt_add_executable(test_jobs test_jobs.cpp)
 target_link_libraries(test_jobs PRIVATE superfar_core Qt6::Test)
 add_test(NAME jobs COMMAND test_jobs)
+# The trash as GVfs lists it, on a bus and in a home of the test's own.
+add_test(NAME trash COMMAND ${CMAKE_SOURCE_DIR}/tools/private-bus.sh $<TARGET_FILE:test_jobs> trashAsTheBackendShowsIt)
 
 # Launching apps, with data, config and PATH of the test's own.
 qt_add_executable(test_apps test_apps.cpp)

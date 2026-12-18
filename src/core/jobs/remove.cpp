@@ -2,6 +2,7 @@
 
 #include "core/admin.h"
 #include "core/gobject.h"
+#include "core/trash.h"
 
 namespace core {
 
@@ -24,7 +25,7 @@ struct RemoveJob::Impl {
             return;
         ++p.itemsTotal;
         job.report(p);
-        if (!isDir)
+        if (!isDir || trash::holds(loc))
             return;
         GPtr<GFileEnumerator> en(g_file_enumerate_children(loc.gfile(), kAttrs,
                                                            G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
@@ -80,7 +81,9 @@ struct RemoveJob::Impl {
         p.currentName = loc.displayName();
         p.from = loc.displayPath();
         job.report(p);
-        if (isDir) {
+        // An item of the trash goes whole: the backend refuses to change
+        // what is inside one ("Items in the trash may not be modified").
+        if (isDir && !trash::holds(loc)) {
             // No cancellable here: children replace it, and abort is seen
             // through waitIfPaused at every entry.
             GPtr<GFileEnumerator> en(g_file_enumerate_children(loc.gfile(), kAttrs,
@@ -180,6 +183,19 @@ void RemoveJob::run()
     Impl impl{*this, {}};
     JobProgress& p = impl.p;
 
+    // The trash itself stands for what is in it: emptying deletes each
+    // item, the list stays.
+    if (permanent_ && sources_.size() == 1 && sources_.front() == trash::root()) {
+        sources_.clear();
+        GPtr<GFileEnumerator> en(g_file_enumerate_children(trash::root().gfile(), kAttrs, G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                                                           nullptr, nullptr));
+        while (en && !aborted()) {
+            GPtr<GFileInfo> info(g_file_enumerator_next_file(en.get(), nullptr, nullptr));
+            if (!info)
+                break;
+            sources_.push_back(trash::root().child(g_file_info_get_name(info.get())));
+        }
+    }
     std::vector<bool> isDir;
     for (const Location& src : sources_) {
         GPtr<GFileInfo> info(g_file_query_info(src.gfile(), kAttrs, G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,

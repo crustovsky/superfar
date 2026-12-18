@@ -85,6 +85,8 @@ enum class Command {
     OpenTerminal,      // Alt+F3: the default terminal in the tab's folder
     Back,              // Alt+Left: the folder this tab showed before
     Forward,           // Alt+Right: and the one it came back from
+    Restore,           // Ctrl+Shift+F7: the marked items of the trash back where they were
+    EmptyTrash,        // Ctrl+Shift+F8: everything in the trash, for good
 };
 
 Command lookup(const QKeySequence& key);

@@ -4,6 +4,7 @@
 
 #include "core/listing.h"
 #include "core/sort.h"
+#include "core/trash.h"
 #include "menu.h"
 #include "uris.h"
 
@@ -502,7 +503,11 @@ void Tree::contextMenuEvent(QContextMenuEvent* event)
         return;
     setCurrentIndex(index);
     setFocus();  // unmount is F8 with the tree focused
-    menu::popup(this, currentPlace() ? menu::Context::TreeMount : menu::Context::Tree, QString(), event->globalPos(),
+    const TreeModel::Root* root = model_->rootAt(index);
+    const menu::Context context = root && root->location == core::trash::root() ? menu::Context::TreeTrash
+        : currentPlace()                                                       ? menu::Context::TreeMount
+                                                                               : menu::Context::Tree;
+    menu::popup(this, context, QString(), event->globalPos(),
                 [this](keymap::Command command) { Q_EMIT commandRequested(command); });
     event->accept();
 }

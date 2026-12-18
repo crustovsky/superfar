@@ -57,6 +57,8 @@ private:
     void extractArchives();  // Shift+F6: whole archives, one job each
     void promptMkdir();
     void confirmRemove(bool permanent);
+    void restoreFromTrash();   // the marked items of the trash, back where they were
+    void confirmEmptyTrash();
     // source is the tab whose marks the job spends, if it is still there
     // when the job ends; sourceDir is the folder they were in.
     // queued: behind the jobs already there, not beside them.

@@ -3,6 +3,7 @@
 #include "core/fileops.h"
 #include "core/gobject.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QSet>
 
@@ -28,6 +29,10 @@ QByteArray topDirOf(const QByteArray& path)
 {
     GStatBuf st;
     QByteArray dir = path.left(path.lastIndexOf('/'));
+    // The folder may be gone by now (an old item of the trash): the
+    // nearest one above that is there is on the same volume.
+    while (dir.size() > 1 && g_lstat(dir.constData(), &st) != 0)
+        dir = dir.left(std::max<qsizetype>(1, dir.lastIndexOf('/')));
     if (dir.isEmpty() || g_lstat(dir.constData(), &st) != 0)
         return {};
     const auto device = st.st_dev;
@@ -275,6 +280,9 @@ struct UndoJob::Impl {
         Location target = item.at;
         if (!clear(file, target, c))
             return;
+        // Its folder may be gone: trashed after it, or long ago.
+        if (const Location parent = target.parent(); parent.isValid())
+            g_file_make_directory_with_parents(parent.gfile(), nullptr, nullptr);
         GError* error = nullptr;
         if (!g_file_move(file.gfile(), target.gfile(), G_FILE_COPY_NOFOLLOW_SYMLINKS, c, nullptr, nullptr, &error)) {
             job.logFail(item.at.displayPath(), takeMessage(error));
@@ -373,6 +381,93 @@ UndoJob::UndoJob(UndoEntry entry, bool redo, QObject* parent)
     , left_(entry_.items.size())
 {
     setSubject(entry_.what);
+}
+
+UndoJob::UndoJob(JobKind kind, QObject* parent)
+    : Job(kind, parent)
+{
+}
+
+void UndoJob::setEntry(UndoEntry entry)
+{
+    entry_ = std::move(entry);
+    left_ = entry_.items.size();
+}
+
+namespace {
+
+// What the trash backend says of one of its items: where it was, when it went.
+bool describeListed(const Location& item, UndoItem* out)
+{
+    GPtr<GFileInfo> info(g_file_query_info(item.gfile(), "trash::orig-path,trash::deletion-date",
+                                           G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, nullptr));
+    const char* path = info ? g_file_info_get_attribute_byte_string(info.get(), "trash::orig-path") : nullptr;
+    const char* date = info ? g_file_info_get_attribute_string(info.get(), "trash::deletion-date") : nullptr;
+    const QDateTime when = date ? QDateTime::fromString(QString::fromLatin1(date), Qt::ISODate) : QDateTime();
+    if (!path || !when.isValid())
+        return false;
+    out->at = Location::fromPath(path);
+    // The index goes by the time of the info file, which is written
+    // within the second the date names.
+    out->time = when.toMSecsSinceEpoch() + 2000;
+    return true;
+}
+
+// The same of a file named by its real path, <trash>/files/<name>,
+// from the info file beside it.
+bool describeStored(const Location& item, UndoItem* out)
+{
+    const QByteArray path = item.path();
+    const qsizetype cut = path.lastIndexOf("/files/");
+    if (cut < 0)
+        return false;
+    const QByteArray trash = path.left(cut);
+    const QByteArray infoFile = trash + "/info/" + path.mid(cut + 7) + ".trashinfo";
+    GStatBuf st;
+    GKeyFile* keys = g_key_file_new();
+    QByteArray original;
+    if (g_key_file_load_from_file(keys, infoFile.constData(), G_KEY_FILE_NONE, nullptr) && g_lstat(infoFile.constData(), &st) == 0) {
+        GStr raw(g_key_file_get_string(keys, "Trash Info", "Path", nullptr));
+        GStr unescaped(raw ? g_uri_unescape_string(raw.get(), nullptr) : nullptr);
+        if (unescaped)
+            original = unescaped.get();
+    }
+    g_key_file_free(keys);
+    if (original.isEmpty())
+        return false;
+    if (!original.startsWith('/')) {
+        // Relative to the volume: above .Trash-uid, or above .Trash/uid.
+        QByteArray top = trash.left(trash.lastIndexOf('/'));
+        if (top.endsWith("/.Trash"))
+            top.chop(7);
+        original = top + '/' + original;
+    }
+    out->at = Location::fromPath(original);
+    out->time = static_cast<qint64>(st.st_mtim.tv_sec) * 1000 + st.st_mtim.tv_nsec / 1000000;
+    return true;
+}
+
+} // namespace
+
+RestoreJob::RestoreJob(std::vector<Location> items, QObject* parent)
+    : UndoJob(JobKind::Restore, parent)
+    , items_(std::move(items))
+{
+}
+
+void RestoreJob::run()
+{
+    UndoEntry entry;
+    for (const Location& item : items_) {
+        UndoItem trashed;
+        trashed.kind = UndoItem::Kind::Trashed;
+        if (item.isNative() ? describeStored(item, &trashed) : describeListed(item, &trashed))
+            entry.items.push_back(std::move(trashed));
+        else
+            logFail(item.displayPath(), tr("not an item of the trash"));
+    }
+    setEntry(std::move(entry));
+    UndoJob::run();
 }
 
 UndoEntry UndoJob::remaining() const

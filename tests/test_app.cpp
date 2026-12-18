@@ -93,7 +93,7 @@ void AppTest::functionKeyLayers()
                                "ToggleHidden", "Columns", "ToggleHighlight", "LockTab"}},
         {Qt::AltModifier, {"GoTo", "Properties", "OpenTerminal", "-", "Pack", "Bookmark", "Find", "InvertMarks", "MarkGlob", "UnmarkGlob"}},
         // The fifth layer, for what the three had no room left for (#216).
-        {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "-", "-", "-", "-", "-", "-", "-", "-"}},
+        {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "-", "-", "-", "-", "Restore", "EmptyTrash", "-", "-"}},
     };
     for (const auto& layer : layers) {
         QStringList row;

@@ -84,6 +84,7 @@ thumbnail; nothing else changes.
 | **Archives** | Open as read-only folders, extract members with F5 or whole archives with Shift+F6 (also on the right-click menu), pack the marked items into zip, tar.gz, tar.xz, tar.zst or 7z. An encrypted one asks for its password in the window, once per stay; it is never stored. | Enter, F5, Shift+F6, Alt+F5 |
 | **Open with and edit** | Open the marked items with another app: type to narrow the list, Enter opens, Ctrl+Enter also makes it the default; text that names no app runs as a command. F4 edits in a terminal with `$VISUAL`, `$EDITOR`, else nvim, vim, nano or vi. | Shift+F3, F4 |
 | **Multi-rename** | Wildcards, regex, find and replace, numbering, case and presets, with a live preview that calls out clashes. | Shift+F2 |
+| **The trash** | Opened from the tree. The marked items go back where they were, their folder made again if it is gone, a name taken meanwhile asked about; a restore can be undone. Emptying asks first. | Ctrl+Shift+F7, Ctrl+Shift+F8 |
 | **Undo and redo** | Copy, move, trash, rename, new folder or file, extract, pack and attribute changes can be taken back. What an operation created goes to the trash, what it replaced comes back from it, and an item changed since is left alone. Nothing is deleted, except where there is no trash (a network share): there undo asks before it deletes. | Ctrl+Z, Ctrl+Shift+Z, Shift+F9, Shift+F10 |
 | **Folder sync** | Compares the two panes by size, time and, if asked, SHA-256; copies or trashes what you check. | Shift+F5 |
 
@@ -141,8 +142,8 @@ at its left end:
 | **F4** | edit | new file | preview | | |
 | **F5** | copy | sync | sizes | pack | |
 | **F6** | move | extract | thumbnails | bookmark | |
-| **F7** | new folder | | hidden files | find | |
-| **F8** | trash | delete | columns | invert marks | |
+| **F7** | new folder | | hidden files | find | restore |
+| **F8** | trash | delete | columns | invert marks | empty trash |
 | **F9** | menu | undo | syntax colours | mark by pattern | |
 | **F10** | quit | redo | lock tab | unmark by pattern | |
 
@@ -158,7 +159,8 @@ Each layer has one rule:
   left to the window manager.
 - **Ctrl+Shift** is what the others had no room for: back and forward
   along the tab's trail, also on Alt+Left, Alt+Right and a mouse's thumb
-  buttons.
+  buttons; and in the F8 column, where trash and delete are, the trash
+  itself: F7 restores, F8 empties it.
 
 F1 shows the same grid and every key inside the window, with whatever
 you have remapped. A config written by 0.9 or older follows the keys

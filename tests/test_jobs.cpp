@@ -10,6 +10,7 @@
 #include "core/jobs/remove.h"
 #include "core/jobs/transfer.h"
 #include "core/jobs/undo.h"
+#include "core/trash.h"
 #include "core/location.h"
 #include "core/monitor.h"
 
@@ -115,6 +116,8 @@ private Q_SLOTS:
     void undoMove();
     void undoMoveAcrossFilesystems();
     void undoTrash();
+    void restoreFromATrashFolder();
+    void trashAsTheBackendShowsIt();
     void undoOverwrite();
     void overwriteWithoutTrash();
     void undoLeavesChangedItems();
@@ -870,6 +873,130 @@ void JobsTest::undoTrash()
     takeBack(entryOf(job));
     QCOMPARE(read(tmp.path() + "/single"), QByteArray("x"));
     QCOMPARE(read(tmp.path() + "/src/sub/deep/c.txt"), QByteArray("c"));
+}
+
+void JobsTest::restoreFromATrashFolder()
+{
+    // Items of the trash go back where they were by hand, not only by
+    // undo (#220). Here they are named by their real paths, as a tab
+    // on the trash folder itself has them.
+    QTemporaryDir tmp;
+    makeTree(tmp.path() + "/restore-tree");
+    QVERIFY(QDir().mkpath(tmp.path() + "/was/here"));
+    write(tmp.path() + "/was/here/restore-me.txt", "back");
+    write(tmp.path() + "/restore-taken.txt", "old");
+    core::RemoveJob trash({loc(tmp.path() + "/restore-tree"), loc(tmp.path() + "/was/here/restore-me.txt"),
+                           loc(tmp.path() + "/restore-taken.txt")}, false);
+    runJob(trash);
+    QVERIFY(trash.log().empty());
+    QVERIFY(QDir(tmp.path() + "/was").removeRecursively());  // its folder went too, later
+    write(tmp.path() + "/restore-taken.txt", "new");         // and this name is taken again
+
+    const QString files = QString::fromLocal8Bit(qgetenv("XDG_DATA_HOME")) + "/Trash/files/";
+    const QString info = QString::fromLocal8Bit(qgetenv("XDG_DATA_HOME")) + "/Trash/info/";
+    QVERIFY(QFile::exists(files + "restore-me.txt"));
+    core::RestoreJob job({loc(files + "restore-tree"), loc(files + "restore-me.txt"), loc(files + "restore-taken.txt"),
+                          loc(tmp.path() + "/restore-taken.txt")});
+    job.setConflictPolicy(core::ConflictAction::Rename);
+    runJob(job);
+    QCOMPARE(job.title(), QStringLiteral("Restore"));
+    QCOMPARE(read(tmp.path() + "/restore-tree/sub/deep/c.txt"), QByteArray("c"));
+    QCOMPARE(read(tmp.path() + "/was/here/restore-me.txt"), QByteArray("back"));
+    QCOMPARE(read(tmp.path() + "/restore-taken.txt"), QByteArray("new"));
+    QCOMPARE(read(tmp.path() + "/restore-taken (2).txt"), QByteArray("old"));
+    for (const char* name : {"restore-tree", "restore-me.txt", "restore-taken.txt"}) {
+        QVERIFY2(!QFile::exists(files + name), name);
+        QVERIFY2(!QFile::exists(info + name + ".trashinfo"), name);
+    }
+    // The file that is in no trash is the one line of the log.
+    QCOMPARE(job.log().size(), 1u);
+    QVERIFY(job.log().front().message.contains(QStringLiteral("not an item of the trash")));
+
+    // A restore is an operation like any other: undo trashes again what came back.
+    QCOMPARE(job.undoItems().size(), 3u);
+    core::UndoEntry redo = takeBack(entryOf(job));
+    QVERIFY(!QFile::exists(tmp.path() + "/restore-tree"));
+    QVERIFY(!QFile::exists(tmp.path() + "/was/here/restore-me.txt"));
+    QVERIFY(QFile::exists(files + "restore-me.txt"));
+    takeBack(std::move(redo), 0, true);
+    QCOMPARE(read(tmp.path() + "/was/here/restore-me.txt"), QByteArray("back"));
+}
+
+void JobsTest::trashAsTheBackendShowsIt()
+{
+    // trash:/// is GVfs's, and the session's daemon serves the user's
+    // real trash: this runs only where the bus and the home are the
+    // test's own (tools/private-bus.sh), and checks that before it
+    // deletes anything.
+    const QString home = QString::fromLocal8Bit(qgetenv("SUPERFAR_TEST_HOME"));
+    if (home.isEmpty())
+        QSKIP("needs a session bus of its own: tools/private-bus.sh");
+    const core::Location root = core::trash::root();
+    // What trash:/// lists, by name. An empty list also when it cannot be listed.
+    auto listed = [&] {
+        QStringList names;
+        core::Listing listing;
+        QSignalSpy done(&listing, &core::Listing::finished);
+        QSignalSpy failed(&listing, &core::Listing::failed);
+        connect(&listing, &core::Listing::batch, &listing, [&](quint64, const std::vector<core::Entry>& entries) {
+            for (const core::Entry& e : entries)
+                names << QString::fromLocal8Bit(e.name);
+        });
+        listing.start(root, 1);
+        while (done.isEmpty() && failed.isEmpty())
+            QTest::qWait(10);
+        names.sort();
+        return names;
+    };
+    const QString work = home + "/work";
+    makeTree(work + "/sfbus-tree");
+    write(work + "/sfbus-one.txt", "1");
+    write(work + "/sfbus-two.txt", "2");
+    QVERIFY(QDir().mkpath(work + "/sfbus-folder/inner"));
+    write(work + "/sfbus-folder/inner/deep.txt", "d");
+    core::RemoveJob trash({loc(work + "/sfbus-tree"), loc(work + "/sfbus-one.txt"), loc(work + "/sfbus-two.txt"), loc(work + "/sfbus-folder")}, false);
+    runJob(trash);
+    QVERIFY(trash.log().empty());
+    const QStringList all = {"sfbus-folder", "sfbus-one.txt", "sfbus-tree", "sfbus-two.txt"};
+    QStringList seen;
+    for (int i = 0; i < 100 && seen != all; ++i) {
+        QTest::qWait(50);
+        seen = listed();
+    }
+    if (seen.isEmpty())
+        QSKIP("no gvfs trash backend on this bus");
+    // This home's trash and nothing else, or nothing is touched.
+    QCOMPARE(seen, all);
+    QCOMPARE(QDir(home + "/data/Trash/files").entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name), all);
+
+    // Back where they were, by what the backend says of each.
+    core::RestoreJob restore({root.child("sfbus-tree"), root.child("sfbus-one.txt")});
+    runJob(restore);
+    QVERIFY(restore.log().empty());
+    QCOMPARE(read(work + "/sfbus-tree/sub/deep/c.txt"), QByteArray("c"));
+    QCOMPARE(read(work + "/sfbus-one.txt"), QByteArray("1"));
+    QTRY_COMPARE(listed(), QStringList({"sfbus-folder", "sfbus-two.txt"}));
+
+    // Deleting a folder of the trash: whole. What is inside one cannot
+    // be changed, so the walk that deletes children first failed on it.
+    core::RemoveJob gone({root.child("sfbus-folder")}, true);
+    gone.setUnattended(true);
+    runJob(gone);
+    QVERIFY(gone.log().empty());
+    QTRY_COMPARE(listed(), QStringList({"sfbus-two.txt"}));
+
+    // Emptying: the trash stands for what is in it.
+    write(work + "/sfbus-three.txt", "3");
+    QVERIFY(QDir().mkpath(work + "/sfbus-more/inner"));
+    core::RemoveJob again({loc(work + "/sfbus-three.txt"), loc(work + "/sfbus-more")}, false);
+    runJob(again);
+    QTRY_COMPARE(listed().size(), 3);
+    core::RemoveJob empty({root}, true);
+    empty.setUnattended(true);
+    runJob(empty);
+    QVERIFY(empty.log().empty());
+    QTRY_VERIFY(listed().isEmpty());
+    QVERIFY(QDir(home + "/data/Trash/files").isEmpty());
 }
 
 void JobsTest::undoOverwrite()
@@ -2162,7 +2289,10 @@ int main(int argc, char** argv)
     // A home and a trash of the test's own, set before GLib reads them.
     // The home trash serves files on the home's filesystem, so with the
     // home beside the temp folders the trash works wherever those are.
-    QTemporaryDir home;
+    // tools/private-bus.sh has made both already, for the bus it started.
+    QTemporaryDir own;
+    const QString given = QString::fromLocal8Bit(qgetenv("SUPERFAR_TEST_HOME"));
+    struct { QString dir; QString path() const { return dir; } } home{given.isEmpty() ? own.path() : given};
     qputenv("HOME", QFile::encodeName(home.path()));
     qputenv("XDG_DATA_HOME", QFile::encodeName(home.path() + "/data"));
     // GVfs's admin backend counts as installed (its file is there):
