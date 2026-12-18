@@ -30,7 +30,11 @@ QByteArray Tab::nameOf(const core::Location& item) const
 {
     if (!search_.isEmpty())
         return item.relativePathFrom(location_);
-    return item.parent() == location_ ? item.basename() : QByteArray();
+    if (item.parent() == location_)
+        return item.basename();
+    // A row inside an expanded folder is named by its path, as in a Find tab.
+    const QByteArray below = model_->nested() ? item.relativePathFrom(location_) : QByteArray();
+    return !below.isEmpty() && model_->rowOf(below) >= 0 ? below : QByteArray();
 }
 
 QString Tab::selectionText() const

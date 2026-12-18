@@ -87,6 +87,15 @@ enum class Command {
     Forward,           // Alt+Right: and the one it came back from
     Restore,           // Ctrl+Shift+F7: the marked items of the trash back where they were
     EmptyTrash,        // Ctrl+Shift+F8: everything in the trash, for good
+    CopyPath,          // Ctrl+Shift+F5: the paths of the marked items, as text
+    CopyName,          // Ctrl+Shift+F6: their names
+    SwapPanes,         // Ctrl+Shift+F3: the two active tabs exchange their folders
+    OtherPaneHere,     // Ctrl+Shift+F4: the other pane shows this folder
+    MoveTabLeft,       // Ctrl+Shift+F9: the active tab changes place with its neighbour
+    MoveTabRight,      // Ctrl+Shift+F10
+    Collapse,          // Alt+Shift+F1, Shift+Left: the open folder's entries leave the list
+    Expand,            // Alt+Shift+F2, Shift+Right: the cursor folder's entries below it
+    Link,              // Shift+F7: symbolic links to the marked items, in the other pane
 };
 
 Command lookup(const QKeySequence& key);

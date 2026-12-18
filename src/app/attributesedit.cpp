@@ -33,7 +33,7 @@ AttributesEditor::AttributesEditor(QWidget* parent)
         grid->addWidget(new QLabel(tr(who[r]), this), r + 1, 0);
         for (int c = 0; c < 3; ++c) {
             auto* box = new QCheckBox(this);
-            bits_[static_cast<size_t>(r * 3 + c)] = box;
+            bits_[static_cast<size_t>(r) * 3 + static_cast<size_t>(c)] = box;
             grid->addWidget(box, r + 1, c + 1);
             connect(box, &QCheckBox::clicked, this, [this] {
                 modeTouched_ = true;

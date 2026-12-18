@@ -23,13 +23,13 @@ QString describe(keymap::Command c)
     case Command::Edit: return QStringLiteral("edit in $VISUAL or $EDITOR in a terminal");
     case Command::Copy: return QStringLiteral("copy the marked items (or the cursor) to the other pane; inside an archive: extract them. While another job runs, the prompt asks: Queue (Enter) puts the new one behind it, Run now (Shift+Enter) beside it");
     case Command::Move: return QStringLiteral("move the marked items (or the cursor) to the other pane");
-    case Command::Mkdir: return QStringLiteral("new folder");
+    case Command::Mkdir: return QStringLiteral("new folder; several apart by ; and a path makes the folders on its way (a; b; c/d)");
     case Command::Trash: return QStringLiteral("move to trash; on a mount in the tree: unmount");
     case Command::Menu: return QStringLiteral("show the menu bar; Esc or a choice hides it again");
     case Command::Quit: return QStringLiteral("quit, keeping the session");
     case Command::NewFile: return QStringLiteral("new empty file");
     case Command::DeletePermanent: return QStringLiteral("delete permanently");
-    case Command::Find: return QStringLiteral("find in this folder and below by name; results open in a tab");
+    case Command::Find: return QStringLiteral("find in this folder and below; results open in a tab. A name, and terms that all have to hold: size>10M, size<4k, newer:7d, older:1y, newer:2026-12-01, text:word, text:\"two words\"");
     case Command::HideLeft: return QStringLiteral("hide or show the left pane");
     case Command::HideRight: return QStringLiteral("hide or show the right pane");
     case Command::SwitchPane: return QStringLiteral("switch panes");
@@ -68,7 +68,7 @@ QString describe(keymap::Command c)
     case Command::Sync: return QStringLiteral("compare this folder with the other pane's and copy or delete the differences");
     case Command::About: return QStringLiteral("name, version and build date");
     case Command::ToggleTree: return QStringLiteral("hide or show the folder tree; hidden, it does no work");
-    case Command::Pack: return QStringLiteral("pack the marked items (or the cursor) into a new archive: zip, tar.gz, tar.xz, tar.zst or 7z");
+    case Command::Pack: return QStringLiteral("pack the marked items (or the cursor) into a new archive: zip, tar.gz, tar.xz, tar.zst or 7z; a zip or a 7z takes a password (needs 7z)");
     case Command::Extract: return QStringLiteral("extract the marked archives (or the cursor's) to a folder, the other pane's unless you type another; one that is not there is made; an encrypted archive asks for its password");
     case Command::PreviewFirst: return QStringLiteral("previewed PDF, video or audio: first page, or the start (the list keeps these keys otherwise)");
     case Command::PreviewPrev: return QStringLiteral("previewed PDF, video or audio: previous page, or back 10 seconds");
@@ -85,19 +85,28 @@ QString describe(keymap::Command c)
     case Command::Forward: return QStringLiteral("forward again, until the tab goes somewhere else");
     case Command::Restore: return QStringLiteral("in the trash: put the marked items back where they were");
     case Command::EmptyTrash: return QStringLiteral("empty the trash (confirm in window)");
+    case Command::CopyPath: return QStringLiteral("copy the paths of the marked items as text, one per line");
+    case Command::CopyName: return QStringLiteral("copy their names as text");
+    case Command::Link: return QStringLiteral("symbolic links to the marked items (or the cursor) in the other pane's folder, or one typed");
+    case Command::SwapPanes: return QStringLiteral("the two panes exchange the folders they show");
+    case Command::OtherPaneHere: return QStringLiteral("the other pane goes to this folder");
+    case Command::MoveTabLeft: return QStringLiteral("move the tab one place to the left on its strip (or drag it)");
+    case Command::MoveTabRight: return QStringLiteral("move the tab one place to the right");
+    case Command::Expand: return QStringLiteral("the cursor folder's entries inside the list, below it; a click on a folder's arrow does the same");
+    case Command::Collapse: return QStringLiteral("close the expanded folder under the cursor, or the one the cursor's entry is in");
     case Command::OpenTerminal: return QStringLiteral("open a terminal in this folder: xdg-terminal-exec, else $TERMINAL, with your shell");
     case Command::None: return {};
     }
     return {};
 }
 
-// The five layers of the function bar as one grid, read from the
+// The six layers of the function bar as one grid, read from the
 // keymap so it cannot drift from the bar or from a remapped config.
 QStringList layerGrid()
 {
     const struct { Qt::KeyboardModifiers mod; const char* title; } layers[] = {
         {Qt::NoModifier, "plain"}, {Qt::ShiftModifier, "Shift"}, {Qt::ControlModifier, "Ctrl"}, {Qt::AltModifier, "Alt"},
-        {Qt::ControlModifier | Qt::ShiftModifier, "Ctrl+Shift"}};
+        {Qt::ControlModifier | Qt::ShiftModifier, "Ctrl+Shift"}, {Qt::AltModifier | Qt::ShiftModifier, "Alt+Shift"}};
     QList<QStringList> columns;
     for (const auto& layer : layers) {
         QStringList column{QString::fromLatin1(layer.title)};
@@ -164,7 +173,7 @@ QString text()
     lines << QCoreApplication::translate("help", "Shift is another form of the plain key (F9 and F10: undo and redo).");
     lines << QCoreApplication::translate("help", "Ctrl is what is shown: F1 to F4 the parts of the window, F5 to F10");
     lines << QCoreApplication::translate("help", "the settings of the tab. Alt is tools and panels, then the marks.");
-    lines << QCoreApplication::translate("help", "Ctrl+Shift holds what those had no room for.");
+    lines << QCoreApplication::translate("help", "Ctrl+Shift holds what those had no room for, Alt+Shift what came after.");
     lines << QString();
     lines << QCoreApplication::translate("help", "Every key:");
     lines << QString();

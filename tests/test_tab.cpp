@@ -88,6 +88,8 @@ private Q_SLOTS:
     void nameKeepsAFloor();
     void cutNamesSitOnTheirLine();
     void attributeCells();
+    void extensionColumn();
+    void foldersExpandInPlace();
     void tabWalksTheRow();
     void ownerCompletion();
     void attributesEditor();
@@ -732,7 +734,7 @@ void TabTest::columnsHideAndMove()
     view->setColumnShown(SizeColumn, false);
     QCOMPARE(changed.size(), 1);
     QVERIFY(view->isColumnHidden(SizeColumn));
-    QCOMPARE(view->columnLayout().hiddenNames(), QStringList({"size", "items", "permissions", "owner"}));
+    QCOMPARE(view->columnLayout().hiddenNames(), QStringList({"size", "items", "permissions", "owner", "ext"}));
     QCOMPARE(h->sectionSize(NameColumn) + h->sectionSize(ModifiedColumn), view->viewport()->width());
     view->setColumnShown(SizeColumn, true);
     QCOMPARE(changed.size(), 2);
@@ -775,6 +777,172 @@ void TabTest::columnsHideAndMove()
     tab.setSort(core::SortBy::Modified, false);
     QCOMPARE(h->sortIndicatorSection(), int(ModifiedColumn));
     QCOMPARE(tab.sortBy(), core::SortBy::Modified);
+}
+
+void TabTest::foldersExpandInPlace()
+{
+    // A subfolder's entries could only be seen by going in (#240).
+    QVERIFY(QDir().mkpath(root_ + "/sub/deep"));
+    QVERIFY(QDir().mkpath(root_ + "/other"));
+    write(root_ + "/sub/deep/leaf.txt", "leaf");
+    write(root_ + "/sub/zz.txt", "the larger of the two");
+    write(root_ + "/sub/.dot", "hidden");
+    write(root_ + "/other/o.txt", "o");
+    Tab tab(services_);
+    tab.resize(900, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    ListView* view = tab.view();
+    auto* model = qobject_cast<ListModel*>(view->model());
+    auto names = [&] {
+        QStringList out;
+        for (int row = 0; row < model->rowCount(); ++row)
+            out << QString::fromUtf8(model->entryAt(row).name);
+        return out;
+    };
+    auto shown = [&](int row) { return model->index(row, 0).data().toString(); };
+    auto depth = [&](int row) { return model->index(row, 0).data(ListModel::DepthRole).toInt(); };
+    auto cursorOn = [&](const char* name) { view->setCurrentIndex(model->index(model->rowOf(name), 0)); };
+    QCOMPARE(names(), QStringList({"other", "sub", "a.txt", "b.txt"}));
+    QCOMPARE(depth(1), -1);  // flat: nothing is drawn differently
+
+    // Expand: the folder's entries right below it, folders first, by
+    // the tab's order; each shows its own name, a level in.
+    cursorOn("sub");
+    QVERIFY(tab.execute(keymap::Command::Expand));
+    QTRY_COMPARE(names(), QStringList({"other", "sub", "sub/deep", "sub/inner.txt", "sub/zz.txt", "a.txt", "b.txt"}));
+    QVERIFY(tab.isExpanded("sub"));
+    QCOMPARE(tab.currentName(), QByteArray("sub"));  // the cursor stays with its item
+    QCOMPARE(shown(3), QStringLiteral("inner.txt"));
+    QCOMPARE(QList<int>({depth(0), depth(1), depth(2), depth(3), depth(5)}), QList<int>({0, 0, 1, 1, 0}));
+    QVERIFY(model->index(1, 0).data(ListModel::ExpandedRole).toBool());
+    QVERIFY(!model->index(0, 0).data(ListModel::ExpandedRole).toBool());
+
+    // A folder inside opens the same way; a row inside is an item like any.
+    cursorOn("sub/deep");
+    tab.expand();
+    QTRY_COMPARE(names(), QStringList({"other", "sub", "sub/deep", "sub/deep/leaf.txt", "sub/inner.txt", "sub/zz.txt", "a.txt", "b.txt"}));
+    QCOMPARE(depth(3), 2);
+    cursorOn("sub/deep/leaf.txt");
+    QCOMPARE(tab.cursorLocation(), loc(root_ + "/sub/deep/leaf.txt"));
+    tab.execute(keymap::Command::Mark);
+    cursorOn("a.txt");
+    tab.execute(keymap::Command::Mark);
+    QCOMPARE(tab.selectedLocations(), std::vector<core::Location>({loc(root_ + "/sub/deep/leaf.txt"), loc(root_ + "/a.txt")}));
+
+    // Another order sorts every folder's entries and keeps them under it.
+    tab.setSort(core::SortBy::Size, false);
+    {
+        // Folders among themselves as the order has them; the rest is fixed.
+        const QStringList now = names();
+        const auto at = [&](const char* name) { return now.indexOf(QLatin1String(name)); };
+        QCOMPARE(now.size(), 8);
+        QCOMPARE(now.mid(at("sub"), 5), QStringList({"sub", "sub/deep", "sub/deep/leaf.txt", "sub/zz.txt", "sub/inner.txt"}));
+        QVERIFY(at("other") == 0 || at("other") == 5);
+        QCOMPARE(now.mid(6), QStringList({"b.txt", "a.txt"}) == now.mid(6) ? now.mid(6) : QStringList({"a.txt", "b.txt"}));
+    }
+    QCOMPARE(tab.markedCount(), 2);  // the marks went with their items
+    tab.setSort(core::SortBy::Name, true);
+
+    // Hidden files inside follow the tab's setting.
+    tab.setShowHidden(true);
+    QTRY_VERIFY(names().contains(QStringLiteral("sub/.dot")));
+    tab.setShowHidden(false);
+    QTRY_VERIFY(!names().contains(QStringLiteral("sub/.dot")));
+
+    // What comes or goes inside is seen, as in the tab's own folder.
+    write(root_ + "/sub/new.txt", "n");
+    QTRY_VERIFY(names().contains(QStringLiteral("sub/new.txt")));
+    QVERIFY(QFile::remove(root_ + "/sub/deep/leaf.txt"));
+    QTRY_VERIFY(!names().contains(QStringLiteral("sub/deep/leaf.txt")));
+    QVERIFY(tab.isExpanded("sub/deep"));
+    QCOMPARE(tab.markedCount(), 1);
+
+    // A reload brings the folders back open, the cursor on its row.
+    cursorOn("sub/inner.txt");
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(names(), QStringList({"other", "sub", "sub/deep", "sub/inner.txt", "sub/new.txt", "sub/zz.txt", "a.txt", "b.txt"}));
+    QCOMPARE(tab.currentName(), QByteArray("sub/inner.txt"));
+    QCOMPARE(tab.markedCount(), 1);
+
+    // The quick filter looks inside too and lists flat, by path.
+    QTest::keyClicks(view, QStringLiteral("zz"));
+    QCOMPARE(names(), QStringList({"sub/zz.txt"}));
+    QCOMPARE(shown(0), QStringLiteral("sub/zz.txt"));
+    QCOMPARE(depth(0), -1);
+    QVERIFY(tab.execute(keymap::Command::Cancel));
+    QCOMPARE(names().size(), 8);
+
+    // Collapse from a row inside closes the folder that is in, and the
+    // cursor goes to it; on an open folder, that one and all below.
+    cursorOn("sub/deep");
+    tab.expand();  // open already: nothing
+    cursorOn("sub/inner.txt");
+    QVERIFY(tab.execute(keymap::Command::Collapse));
+    QCOMPARE(names(), QStringList({"other", "sub", "a.txt", "b.txt"}));
+    QCOMPARE(tab.currentName(), QByteArray("sub"));
+    QVERIFY(!tab.isExpanded("sub") && !tab.isExpanded("sub/deep"));
+    QCOMPARE(depth(0), -1);
+    tab.collapse();  // nothing open: nothing
+    QCOMPARE(names().size(), 4);
+
+    // A folder that goes while open takes its rows along.
+    tab.expand();
+    QTRY_VERIFY(names().contains(QStringLiteral("sub/inner.txt")));
+    cursorOn("other");
+    tab.expand();
+    QTRY_VERIFY(names().contains(QStringLiteral("other/o.txt")));
+    QVERIFY(QDir(root_ + "/other").removeRecursively());
+    QTRY_COMPARE(names(), QStringList({"sub", "sub/deep", "sub/inner.txt", "sub/new.txt", "sub/zz.txt", "a.txt", "b.txt"}));
+    QVERIFY(!tab.isExpanded("other"));
+
+    // Leaving the folder ends it; a file does not expand.
+    cursorOn("a.txt");
+    tab.expand();
+    QCOMPARE(names().size(), 7);
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    QCOMPARE(names(), QStringList({"deep", "inner.txt", "new.txt", "zz.txt"}));
+    load(tab, [&] { tab.goBack(); });
+    QCOMPARE(names(), QStringList({"sub", "a.txt", "b.txt"}));
+}
+
+void TabTest::extensionColumn()
+{
+    // Files grouped by kind (#224): the Ext column, off by default,
+    // shows what follows the last dot, and its header sorts by it.
+    using namespace columns;
+    write(root_ + "/z.c", "c");
+    write(root_ + "/archive.tar.GZ", "g");
+    write(root_ + "/readme", "r");
+    Tab tab(services_);
+    tab.resize(900, 400);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    ListView* view = tab.view();
+    view->applyColumns(Layout::from({}, {}), {});
+    QVERIFY(view->isColumnHidden(ExtColumn));
+    view->setColumnShown(ExtColumn, true);
+    QVERIFY(!view->isColumnHidden(ExtColumn));
+    QAbstractItemModel* m = view->model();
+    auto column = [&](int c) {
+        QStringList cells;
+        for (int row = 0; row < m->rowCount(); ++row)
+            cells << m->index(row, c).data().toString();
+        return cells;
+    };
+    QCOMPARE(column(NameColumn), QStringList({"sub", "a.txt", "archive.tar.GZ", "b.txt", "readme", "z.c"}));
+    QCOMPARE(column(ExtColumn), QStringList({"", "txt", "GZ", "txt", "", "c"}));
+
+    view->header()->setSortIndicator(ExtColumn, Qt::AscendingOrder);  // what a click on the header does
+    QCOMPARE(tab.sortBy(), core::SortBy::Extension);
+    QCOMPARE(column(NameColumn), QStringList({"sub", "readme", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
+    view->header()->setSortIndicator(ExtColumn, Qt::DescendingOrder);
+    QCOMPARE(column(NameColumn), QStringList({"sub", "b.txt", "a.txt", "archive.tar.GZ", "z.c", "readme"}));
+    // And from the session, with the column hidden again.
+    tab.setSort(core::SortBy::Name, true);
+    view->setColumnShown(ExtColumn, false);
+    tab.setSort(core::SortBy::Extension, true);
+    QCOMPARE(column(NameColumn), QStringList({"sub", "readme", "z.c", "archive.tar.GZ", "a.txt", "b.txt"}));
 }
 
 void TabTest::attributeCells()

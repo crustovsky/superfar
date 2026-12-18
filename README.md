@@ -39,6 +39,10 @@ carries two files, both built on Arch and needing its library generation
 - a binary tarball whose `install.sh` copies it under `~/.local` or a
   prefix you name
 
+`SHA256SUMS` on the release lists both: with it beside what you
+downloaded, `sha256sum -c --ignore-missing SHA256SUMS` says whether the
+file arrived whole.
+
 Anywhere else, [build it from source](#building-from-source). To make it
 the default for folders:
 
@@ -67,11 +71,11 @@ thumbnail; nothing else changes.
 
 | | What you get | Where |
 |---|---|---|
-| **Two panes** | Always open, each with its own path bar, tabs and status line; the active one is unmistakable. | Tab, Ctrl+F1, Ctrl+F2 |
-| **Tabs** | A tab owns its folder, sort, filter, marks, cursor and the trail of folders it showed, to go back and forward along. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10, Alt+Left, Alt+Right |
+| **Two panes** | Always open, each with its own path bar, tabs and status line; the active one is unmistakable. They swap their folders, and one brings the other to where it is. | Tab, Ctrl+F1, Ctrl+F2, Ctrl+U, Ctrl+Shift+F4 |
+| **Tabs** | A tab owns its folder, sort, filter, marks, cursor and the trail of folders it showed, to go back and forward along. Tabs come back on start, can be locked, and move along their strip by a key or a drag. | Ctrl+T, Ctrl+W, Ctrl+F10, Alt+Left, Alt+Right, Ctrl+Shift+PgUp, Ctrl+Shift+PgDown |
 | **Folder tree** | One tree that follows the active tab: the filesystem, the trash, your GTK bookmarks, mounts and the network. | Shift+Tab, Ctrl+F3 |
 | **Function key bar** | F1 to F10 with what they do, relabelled while Shift, Ctrl, Alt or Ctrl+Shift is held. The menu bar stays out of the way until F9, and a right click offers the same commands for what is under the pointer. | always on screen |
-| **Columns** | Size, Items, Modified, Permissions, Owner. Drag a header to reorder, right click it to choose; each pane keeps its own. Size, count and date are never cut short. | Ctrl+F8, the header |
+| **Columns** | Size, Items, Modified, Permissions, Owner, Ext. A click on a header sorts by it (by extension too, to group files by kind). Drag a header to reorder, right click it to choose; each pane keeps its own. Size, count and date are never cut short. | Ctrl+F8, the header |
 
 ### Working with files
 
@@ -81,9 +85,12 @@ thumbnail; nothing else changes.
 | **Copy, move, trash** | A job strip inside the window: progress for items and bytes, a throughput graph, Pause, Skip and Abort, conflicts and errors as bars, and an unattended mode that logs instead of asking. While a job runs, the next one asks whether to queue behind it (Enter) or run now beside it (Shift+Enter); queued jobs are listed under the running ones, each with Start now and Remove. | F5, F6, F8 |
 | **Permissions and owner** | `rwxr-xr-x` and `user:group` in the list as `ls -l` has them, sortable, edited in the row. For many items at once, and down their folders, in the properties panel. | F2 then Tab, Alt+F2 |
 | **As administrator** | Where permission is denied on a local folder or item, a bar offers to go on as administrator: opening the folder, the job's item (for all that follow, if you say so), a rename, a new folder or file. It goes through GVfs's `admin://` and polkit, so the password dialog is the system's own and nothing of superfar runs as root. Unattended jobs never escalate. | the bar, or `admin:///path` in Ctrl+L |
-| **Archives** | Open as read-only folders, extract members with F5 or whole archives with Shift+F6 (also on the right-click menu), pack the marked items into zip, tar.gz, tar.xz, tar.zst or 7z. An encrypted one asks for its password in the window, once per stay; it is never stored. | Enter, F5, Shift+F6, Alt+F5 |
+| **Archives** | Open as read-only folders, extract members with F5 or whole archives with Shift+F6 (also on the right-click menu), pack the marked items into zip, tar.gz, tar.xz, tar.zst or 7z, the zip and the 7z under a password if one is typed. An encrypted one asks for its password in the window, once per stay; it is never stored. | Enter, F5, Shift+F6, Alt+F5 |
 | **Open with and edit** | Open the marked items with another app: type to narrow the list, Enter opens, Ctrl+Enter also makes it the default; text that names no app runs as a command. F4 edits in a terminal with `$VISUAL`, `$EDITOR`, else nvim, vim, nano or vi. | Shift+F3, F4 |
 | **Multi-rename** | Wildcards, regex, find and replace, numbering, case and presets, with a live preview that calls out clashes. | Shift+F2 |
+| **Folders in place** | A folder's entries open inside the list, below it and a step in, and close again; folders inside open the same way. Rows inside are rows like any: marks, copy, rename, preview. The quick filter looks inside too. | Shift+Right, Shift+Left, or a click on the arrow |
+| **New folders** | One name, several apart by `;`, or a path whose folders are made on the way (`src; docs; 2026/12/photos`). One undo takes back what was made. | F7 |
+| **Links** | Symbolic links to the marked items in the other pane's folder, or one typed; a name that is taken is asked about like a copy's, and undo takes the links back. The list shows where a link points; copy and move keep it a link. | Shift+F7 |
 | **The trash** | Opened from the tree. The marked items go back where they were, their folder made again if it is gone, a name taken meanwhile asked about; a restore can be undone. Emptying asks first. | Ctrl+Shift+F7, Ctrl+Shift+F8 |
 | **Undo and redo** | Copy, move, trash, rename, new folder or file, extract, pack and attribute changes can be taken back. What an operation created goes to the trash, what it replaced comes back from it, and an item changed since is left alone. Nothing is deleted, except where there is no trash (a network share): there undo asks before it deletes. | Ctrl+Z, Ctrl+Shift+Z, Shift+F9, Shift+F10 |
 | **Folder sync** | Compares the two panes by size, time and, if asked, SHA-256; copies or trashes what you check. | Shift+F5 |
@@ -96,7 +103,7 @@ thumbnail; nothing else changes.
 | **Preview** | Follows the cursor in the other pane or a third slot: images (Ctrl+0 for 100%, kept from image to image to compare a burst), text, PDF pages, video with its sound (Ctrl+M mutes), audio (length, format and tags; it plays on Ctrl+P, never by itself), an archive's summary and tree, a folder's totals. | Ctrl+F4, Ctrl+0, Ctrl+P |
 | **Viewer** | Any file of any size, read in windows; hex for binaries. It finds text (reading on through the file until it does), goes to a line or, in a hex dump, an offset, and wraps long lines. Source and config files up to 1 MiB in syntax colours when `bat` is installed, in the theme bat is set to for dark or light. | F3, Ctrl+F9; inside: `/` `n` `N` `:` `w` |
 | **Thumbnails** | From tumbler over D-Bus, in taller rows, per tab. | Ctrl+F6 |
-| **Find and go** | Find in tree with the results in a tab, folder history ranked by frecency, a path or a remote URI typed in. | Alt+F7, Alt+F1, Ctrl+L |
+| **Find and go** | Find in tree with the results in a tab, by name and by terms beside it (`size>10M`, `newer:7d`, `older:2026-12-01`, `text:word`), folder history ranked by frecency, a path or a remote URI typed in. | Alt+F7, Alt+F1, Ctrl+L |
 | **Remote and removable** | sftp, smb and the rest through GVfs. Mounting asks for credentials inside the window; F8 on a mount unmounts or ejects it. | Ctrl+L, the tree |
 
 ### How it behaves
@@ -134,24 +141,24 @@ Almost everything is on a function key, in five layers, and the bar at
 the bottom shows the layer of whatever modifier you hold, naming it
 at its left end:
 
-| | plain | Shift | Ctrl | Alt | Ctrl+Shift |
-|---|---|---|---|---|---|
-| **F1** | help | about | left pane | go to | back |
-| **F2** | rename | multi-rename | right pane | properties | forward |
-| **F3** | view | open with | tree | terminal | |
-| **F4** | edit | new file | preview | | |
-| **F5** | copy | sync | sizes | pack | |
-| **F6** | move | extract | thumbnails | bookmark | |
-| **F7** | new folder | | hidden files | find | restore |
-| **F8** | trash | delete | columns | invert marks | empty trash |
-| **F9** | menu | undo | syntax colours | mark by pattern | |
-| **F10** | quit | redo | lock tab | unmark by pattern | |
+| | plain | Shift | Ctrl | Alt | Ctrl+Shift | Alt+Shift |
+|---|---|---|---|---|---|---|
+| **F1** | help | about | left pane | go to | back | collapse |
+| **F2** | rename | multi-rename | right pane | properties | forward | expand |
+| **F3** | view | open with | tree | terminal | swap panes |  |
+| **F4** | edit | new file | preview | | other pane here |  |
+| **F5** | copy | sync | sizes | pack | copy path |  |
+| **F6** | move | extract | thumbnails | bookmark | copy name |  |
+| **F7** | new folder | link | hidden files | find | restore |  |
+| **F8** | trash | delete | columns | invert marks | empty trash |  |
+| **F9** | menu | undo | syntax colours | mark by pattern | tab left |  |
+| **F10** | quit | redo | lock tab | unmark by pattern | tab right |  |
 
 Each layer has one rule:
 
 - **plain** is FAR's row.
 - **Shift** is the plain key in another form: rename and multi-rename,
-  trash and delete. The menu and quit have no other form, so Shift+F9
+  a new folder and a new link, trash and delete. The menu and quit have no other form, so Shift+F9
   and Shift+F10 hold undo and redo.
 - **Ctrl** is what is shown, each key a switch: F1 to F4 the parts of
   the window, F5 to F10 the settings of the tab.
@@ -159,8 +166,13 @@ Each layer has one rule:
   left to the window manager.
 - **Ctrl+Shift** is what the others had no room for: back and forward
   along the tab's trail, also on Alt+Left, Alt+Right and a mouse's thumb
-  buttons; and in the F8 column, where trash and delete are, the trash
-  itself: F7 restores, F8 empties it.
+  buttons; the two panes swapped (also Ctrl+U) and the other pane
+  brought to this folder; under F5, copy, the paths of the marked items as text
+  (also Ctrl+Shift+C) and beside it their names; and in the F8 column,
+  where trash and delete are, the trash itself: F7 restores, F8 empties
+  it. F9 and F10 move the tab left and right along its strip.
+- **Alt+Shift** is what came when that was full: F1 collapses and F2
+  expands a folder inside the list, as Shift+Left and Shift+Right do.
 
 F1 shows the same grid and every key inside the window, with whatever
 you have remapped. A config written by 0.9 or older follows the keys
@@ -181,6 +193,7 @@ The rest is not on the bar:
 | Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab | new tab, close tab, next tab, previous tab |
 | Ctrl+L, Ctrl+R | type a path or URI, reload the folder |
 | Ctrl+C, Ctrl+X, Ctrl+V | clipboard, shared with other file managers |
+| Ctrl+Shift+C | the paths of the marked items as text, one per line |
 | Ctrl+Z, Ctrl+Shift+Z | undo and redo, as on Shift+F9 and Shift+F10 |
 | Ctrl+Space | the command line: runs one command in the tab's folder in a terminal |
 | Ctrl+Home, Ctrl+PgUp, Ctrl+PgDown, Ctrl+End, Ctrl+P | page a previewed PDF, or seek a video or an audio file; play or pause (audio: play or stop) |
@@ -212,8 +225,9 @@ the tab.
 
 ## Columns
 
-Name, Size, Items, Modified, Permissions and Owner; the last two are
-off until you switch them on. Ctrl+F8 lists a pane's columns: Space
+Name, Size, Items, Modified, Permissions, Owner and Ext (what follows
+the last dot of a name); the last three are off until you switch them
+on. Ctrl+F8 lists a pane's columns: Space
 shows or hides one, Shift+Up and Shift+Down move it, and Reset columns
 at the bottom goes back to the defaults. The header does the same with
 the mouse. Name stays first and stays shown; when a pane is too narrow
@@ -230,8 +244,9 @@ order=name,permissions,owner,modified
 hidden=size,items
 ```
 
-The names are `name`, `size`, `items`, `modified`, `permissions` and
-`owner`. Listing Permissions or Owner in `order=` switches it on.
+The names are `name`, `size`, `items`, `modified`, `permissions`,
+`owner` and `ext`. Listing Permissions, Owner or Ext in `order=`
+switches it on.
 
 ## Permissions and owner
 

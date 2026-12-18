@@ -51,11 +51,17 @@ private:
     void setActivePane(Pane* pane);
     Pane* otherPane() const { return active_ == left_ ? right_ : left_; }
     void togglePane(Pane* pane);
+    void swapPanes();      // the two active tabs exchange folders
+    void otherPaneHere();  // the other pane's tab goes where the active one is
     void toggleTree();
     void showTree();
     void startTransfer(bool move);
+    void startLink();        // Shift+F7: links to the marked items, in the other pane
     void extractArchives();  // Shift+F6: whole archives, one job each
     void promptMkdir();
+    void createFolders(const core::Location& dir, const std::vector<QByteArray>& names, const QStringList& refused,
+                       const QPointer<Tab>& tab);  // several, or nested
+    void promptFind();  // Alt+F7: what to look for below the tab's folder
     void confirmRemove(bool permanent);
     void restoreFromTrash();   // the marked items of the trash, back where they were
     void confirmEmptyTrash();
@@ -88,6 +94,7 @@ private:
     void runCommand(const QString& command);
     void openTerminal();  // Alt+F3: the terminal, in the active tab's folder
     void copyToClipboard(bool cut);
+    void copyAsText(bool names);  // the marked items' paths, or their names, one per line
     void paste();
     void transfer(const std::vector<core::Location>& sources, const core::Location& target, bool move);
     void promptPath();

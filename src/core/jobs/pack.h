@@ -4,7 +4,8 @@
 // so a name starting with a dash is a name. The scan walks the items
 // for the totals; bsdtar's -v on stderr then reports each member. Pause
 // stops the tool, Skip does nothing (canSkip), and a pack that fails or
-// is aborted takes its archive away.
+// is aborted takes its archive away. With a password the archive (a zip
+// or a 7z) is written by 7z instead, which takes it on its stdin.
 #pragma once
 
 #include "core/jobs/job.h"
@@ -20,6 +21,12 @@ public:
     PackJob(Location parent, std::vector<QByteArray> names, Location archive, QByteArray options,
             QObject* parentObject = nullptr);
     ~PackJob() override { stop(); }
+    // Before start. Never on a command line, never kept past the job.
+    void setPassword(QByteArray password) { password_ = std::move(password); }
+    // Whether an archive of this name can have a password, and whether
+    // the tool that writes one is there (its absence in words).
+    static bool takesPassword(const QByteArray& archiveName);
+    static QString passwordToolMissing();
 
 protected:
     void run() override;
@@ -30,6 +37,7 @@ private:
     std::vector<QByteArray> names_;
     Location archive_;
     QByteArray options_;
+    QByteArray password_;
 };
 
 } // namespace core

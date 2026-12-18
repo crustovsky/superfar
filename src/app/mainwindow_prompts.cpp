@@ -14,6 +14,24 @@
 #include <QDateTime>
 #include <QFile>
 
+void MainWindow::promptFind()
+{
+    Tab* tab = active_->activeTab();
+    const core::Location root = tab->location();
+    PromptBar* bar = strip_->prompt(tr("Find in %1 (a name; size>1M, newer:7d, text:word)").arg(root.displayName()),
+                                    tr("Find"), QString());
+    connect(bar, &PromptBar::accepted, this, [this, root](const QString& text) {
+        if (text.trimmed().isEmpty())
+            return;
+        // A term that cannot be read: said, and nothing is searched.
+        const QString error = core::FindQuery::parse(text, 0).error;
+        if (error.isEmpty())
+            active_->newSearchTab(root, text.trimmed());
+        else
+            active_->showMessage(error);
+    });
+}
+
 void MainWindow::promptMkdir()
 {
     Tab* tab = active_->activeTab();
@@ -21,16 +39,51 @@ void MainWindow::promptMkdir()
         active_->showMessage(tr("Archives are read-only here"));
         return;
     }
-    PromptBar* bar = strip_->prompt(tr("New folder"), tr("Create"), QString());
+    PromptBar* bar = strip_->prompt(tr("New folder (several: a; b; c/d)"), tr("Create"), QString());
     connect(bar, &PromptBar::accepted, this, [this, guard = QPointer<Tab>(tab)](const QString& text) {
-        const QByteArray name = QFile::encodeName(text.trimmed());
-        if (name.isEmpty())
+        QStringList refused;
+        const std::vector<QByteArray> names = core::folderNames(text, &refused);
+        if (names.empty() && refused.isEmpty())
             return;
         if (!guard) {
             active_->showMessage(tr("The tab this was for is closed"));
             return;
         }
-        createEntry(guard->location(), name, true, guard);
+        // One plain name: as ever, with the way on as administrator.
+        if (names.size() == 1 && refused.isEmpty() && !names.front().contains('/'))
+            createEntry(guard->location(), names.front(), true, guard);
+        else
+            createFolders(guard->location(), names, refused, guard);
+    });
+}
+
+void MainWindow::createFolders(const core::Location& dir, const std::vector<QByteArray>& names, const QStringList& refused,
+                               const QPointer<Tab>& tab)
+{
+    core::makeDirectories(dir, names, [self = QPointer<MainWindow>(this), tab, dir, names, refused](const core::MadeFolders& r) {
+        if (!self)
+            return;
+        if (!r.made.empty()) {
+            std::vector<core::UndoItem> items;
+            items.reserve(r.made.size());
+            for (const core::Location& made : r.made)
+                items.push_back(core::UndoItem::created(made, made.isNative()));
+            self->undo_.record({r.made.size() == 1 ? tr("new folder %1").arg(r.made.front().displayName())
+                                                   : tr("%1 new folders").arg(r.made.size()),
+                                std::move(items)});
+            // The cursor on the first that was asked for, by its top folder.
+            const QByteArray first = names.front().left(names.front().indexOf('/') < 0 ? names.front().size()
+                                                                                         : names.front().indexOf('/'));
+            const core::Location shown = core::admin::plain(dir);
+            if (tab && (tab->location() == dir || tab->location() == shown))
+                tab->reloadWithCursor(first);
+            self->tree_->refresh(shown);
+        }
+        QStringList problems = r.errors;
+        for (const QString& name : refused)
+            problems << tr("%1: not a name below this folder").arg(name);
+        if (!problems.isEmpty())
+            self->active_->showMessage(problems.join(QStringLiteral("; ")));
     });
 }
 

@@ -151,8 +151,10 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
         });
         connect(pane, &Pane::packRequested, this,
                 [this, pane](const core::Location& parent, const std::vector<QByteArray>& names,
-                             const core::Location& archive, const QByteArray& options, bool queued) {
+                             const core::Location& archive, const QByteArray& options, bool queued,
+                             const QByteArray& password) {
                     auto* job = new core::PackJob(parent, names, archive, options);
+                    job->setPassword(password);
                     job->setSubject(names.size() == 1 ? parent.descendant(names.front()).displayName()
                                                       : counted(static_cast<qint64>(names.size()), tr("item"), tr("items")));
                     job->setPlan(tr("%1 from %2 into %3").arg(job->subject(), parent.displayPath(), archive.displayPath()));
@@ -404,6 +406,15 @@ void MainWindow::execute(keymap::Command command)
     case Command::Move:
         startTransfer(true);
         return;
+    case Command::Link:
+        startLink();
+        return;
+    case Command::SwapPanes:
+        swapPanes();
+        return;
+    case Command::OtherPaneHere:
+        otherPaneHere();
+        return;
     case Command::Mkdir:
         promptMkdir();
         return;
@@ -483,6 +494,12 @@ void MainWindow::execute(keymap::Command command)
     case Command::CutClip:
         copyToClipboard(true);
         return;
+    case Command::CopyPath:
+        copyAsText(false);
+        return;
+    case Command::CopyName:
+        copyAsText(true);
+        return;
     case Command::Paste:
         paste();
         return;
@@ -492,16 +509,9 @@ void MainWindow::execute(keymap::Command command)
     case Command::GoTo:
         goTo();
         return;
-    case Command::Find: {
-        Tab* tab = active_->activeTab();
-        const core::Location root = tab->location();
-        PromptBar* bar = strip_->prompt(tr("Find in %1").arg(root.displayName()), tr("Find"), QString());
-        connect(bar, &PromptBar::accepted, this, [this, root](const QString& text) {
-            if (!text.trimmed().isEmpty())
-                active_->newSearchTab(root, text.trimmed());
-        });
+    case Command::Find:
+        promptFind();
         return;
-    }
     case Command::Bookmark:
         places_->toggleBookmark(active_->activeTab()->location());
         return;

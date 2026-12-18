@@ -143,6 +143,9 @@ private Q_SLOTS:
     void cleanup();
     void treeKeysReachTheWindow();
     void dropOnATreeFolderCopies();
+    void dragCarriesMarksOrTheRow();
+    void dropsOnTheList();
+    void dropsFromAnotherProgram();
     void tabStripMenu();
     void treeMenu();
     void rightClickInTheOtherPane();
@@ -168,12 +171,20 @@ private Q_SLOTS:
     void revealFromALockedTab();
     void backAndForwardKeys();
     void restoreAndEmptyTheTrash();
+    void pathAndNameAsText();
+    void findTakesTerms();
+    void linkIntoTheOtherPane();
+    void panesSwapAndFollow();
+    void tabsMoveAlongTheStrip();
+    void newFoldersSeveralAndNested();
+    void expandKeysAndArrow();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
     void hiddenTreeNotesOnlyWhatItLoaded();
     void syncPanel();
     void packPanelEnterPacksOnce();
+    void packPanelTakesAPassword();
     void aQuestionWaitsItsTurn();
     void promptFromTheMenuKeepsTheKeys();
     void treeNodeGoesWhileListed();
@@ -368,6 +379,235 @@ void WindowTest::dropOnATreeFolderCopies()
     QTRY_VERIFY(!QFile::exists(b_ + "/moved.txt"));
 }
 
+void WindowTest::dragCarriesMarksOrTheRow()
+{
+    // What leaves the window in a drag (#242).
+    write(a_ + "/sp ace #1 100%.txt", "s");
+    write(a_ + "/za\xc5\xbc\xc3\xb3\xc5\x82\xc4\x87.txt", "u");
+    write(a_ + "/sub/inner.txt", "i");
+    Tab* tab = left()->activeTab();
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    auto* model = qobject_cast<ListModel*>(tab->view()->model());
+    auto carried = [&](const QByteArray& row) {
+        const std::unique_ptr<QMimeData> data(model->mimeData({model->index(model->rowOf(row), 0)}));
+        // Both forms other file managers read, saying the same.
+        [&] {
+            QVERIFY(data->hasUrls());
+            QVERIFY(data->hasFormat(QStringLiteral("x-special/gnome-copied-files")));
+            QVERIFY(data->data(QStringLiteral("x-special/gnome-copied-files")).startsWith("copy\n"));
+        }();
+        std::vector<core::Location> files, plain;
+        bool cut = true;
+        [&] {
+            QVERIFY(uris::read(data.get(), &files, &cut));
+            QVERIFY(!cut);
+            // As a program that knows only text/uri-list sees it.
+            QMimeData only;
+            only.setUrls(data->urls());
+            QVERIFY(uris::read(&only, &plain, &cut));
+        }();
+        [&] { QCOMPARE(plain, files); }();
+        return files;
+    };
+    using Files = std::vector<core::Location>;
+    QVERIFY(model->mimeTypes().contains(QStringLiteral("text/uri-list")));
+    QVERIFY(model->flags(model->index(model->rowOf("one.txt"), 0)) & Qt::ItemIsDragEnabled);
+
+    // Nothing marked: the row that is dragged, whatever the cursor is on.
+    QCOMPARE(carried("two.txt"), Files({loc(a_ + "/two.txt")}));
+    // Names that a URI has to escape come back as they are.
+    QCOMPARE(carried("sp ace #1 100%.txt"), Files({loc(a_ + "/sp ace #1 100%.txt")}));
+    const QByteArray polish = "za\xc5\xbc\xc3\xb3\xc5\x82\xc4\x87.txt";
+    QCOMPARE(carried(polish), Files({loc(a_ + '/' + QString::fromUtf8(polish))}));
+
+    // Marks: all of them, in list order, and not the row under the pointer.
+    tab->view()->setCurrentIndex(model->index(model->rowOf("two.txt"), 0));
+    tab->execute(Command::Mark);
+    tab->view()->setCurrentIndex(model->index(model->rowOf("one.txt"), 0));
+    tab->execute(Command::Mark);
+    QCOMPARE(carried("sub"), Files({loc(a_ + "/one.txt"), loc(a_ + "/two.txt")}));
+    tab->clearMarks();
+
+    // A row inside an expanded folder is the file where it is.
+    tab->view()->setCurrentIndex(model->index(model->rowOf("sub"), 0));
+    window_->execute(Command::Expand);
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);
+    QCOMPARE(carried("sub/inner.txt"), Files({loc(a_ + "/sub/inner.txt")}));
+
+    // So is a row of Find results.
+    Tab* found = left()->newSearchTab(loc(a_), QStringLiteral("inner"));
+    QTRY_COMPARE(found->entryNames(), QStringList({"sub/inner.txt"}));
+    auto* results = qobject_cast<ListModel*>(found->view()->model());
+    const std::unique_ptr<QMimeData> data(results->mimeData({results->index(0, 0)}));
+    QCOMPARE(data->urls(), QList<QUrl>({QUrl::fromLocalFile(a_ + "/sub/inner.txt")}));
+
+    // A real drag would start from a press and a move past the threshold;
+    // what it would carry is the model's answer for the pressed row.
+    QCOMPARE(model->dragLocations(model->rowOf("two.txt")), Files({loc(a_ + "/two.txt")}));
+    QVERIFY(model->dragLocations(-1).empty());
+}
+
+void WindowTest::dropsOnTheList()
+{
+    // Drops delivered as events: where they land is the view's answer (#242).
+    write(b_ + "/x.txt", "x");
+    write(b_ + "/y.txt", "y");
+    QVERIFY(QDir().mkpath(b_ + "/folder/inside"));
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("sub")));
+    ListView* view = tab->view();
+    auto* model = qobject_cast<ListModel*>(view->model());
+    auto rowCentre = [&](const QByteArray& name) { return view->visualRect(model->index(model->rowOf(name), 0)).center(); };
+    // Enter, move and drop, as the platform sends them. False: turned down.
+    auto drop = [&](const QPoint& at, const std::vector<core::Location>& files, Qt::DropAction action) {
+        const std::unique_ptr<QMimeData> data(uris::make(files, false));
+        QDragEnterEvent enter(QPointF(at), Qt::CopyAction | Qt::MoveAction, data.get(), Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view->viewport(), &enter);
+        QDragMoveEvent move(QPointF(at), Qt::CopyAction | Qt::MoveAction, data.get(), Qt::LeftButton, Qt::NoModifier);
+        move.setDropAction(action);
+        QCoreApplication::sendEvent(view->viewport(), &move);
+        QDropEvent event(QPointF(at), Qt::CopyAction | Qt::MoveAction, data.get(), Qt::LeftButton, Qt::NoModifier);
+        event.setDropAction(action);
+        QCoreApplication::sendEvent(view->viewport(), &event);
+        return event.isAccepted() && move.isAccepted();
+    };
+    auto idle = [&] { QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty()); };
+
+    // On a folder row: into that folder, a copy.
+    QVERIFY(drop(rowCentre("sub"), {loc(b_ + "/x.txt")}, Qt::CopyAction));
+    QTRY_VERIFY(QFile::exists(a_ + "/sub/x.txt"));
+    QVERIFY(QFile::exists(b_ + "/x.txt"));
+    QVERIFY(!QFile::exists(a_ + "/x.txt"));
+    idle();
+
+    // On a file row: into the folder the list shows, not "into the file".
+    QVERIFY(drop(rowCentre("one.txt"), {loc(b_ + "/y.txt")}, Qt::CopyAction));
+    QTRY_VERIFY(QFile::exists(a_ + "/y.txt"));
+    idle();
+
+    // On the empty space below the rows: the same, and a move takes it along.
+    const QPoint below(view->viewport()->width() / 2, view->viewport()->height() - 4);
+    QVERIFY(!view->indexAt(below).isValid());
+    QVERIFY(drop(below, {loc(b_ + "/folder")}, Qt::MoveAction));
+    QTRY_VERIFY(QDir(a_ + "/folder/inside").exists());
+    QTRY_VERIFY(!QFile::exists(b_ + "/folder"));
+    idle();
+    // The list shows what came, the other pane that it went.
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("folder")));
+    QTRY_VERIFY(!right()->activeTab()->entryNames().contains(QStringLiteral("folder")));
+
+    // What must do nothing. Where it already is:
+    QVERIFY(!drop(below, {loc(a_ + "/one.txt")}, Qt::MoveAction));
+    QVERIFY(!drop(rowCentre("two.txt"), {loc(a_ + "/one.txt")}, Qt::CopyAction));
+    // A folder onto itself:
+    QVERIFY(!drop(rowCentre("sub"), {loc(a_ + "/sub")}, Qt::MoveAction));
+    QVERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QVERIFY(QFile::exists(a_ + "/one.txt") && QDir(a_ + "/sub").exists());
+
+    // A folder into one of its own: the job says it cannot, nothing moves.
+    QVERIFY(QDir().mkpath(a_ + "/folder/inside/deeper"));
+    tab->reloadWithCursor("folder");
+    QTRY_COMPARE(tab->currentName(), QByteArray("folder"));
+    QVERIFY(model->dropMimeData(std::unique_ptr<QMimeData>(uris::make({loc(a_ + "/folder")}, false)).get(), Qt::MoveAction, -1, -1,
+                                model->index(model->rowOf("folder"), 0)) == false);
+    Q_EMIT tab->dropRequested({loc(a_ + "/folder")}, loc(a_ + "/folder/inside"), true);
+    QTRY_VERIFY(window_->findChild<ErrorBar*>());
+    QVERIFY(shows(window_->findChild<ErrorBar*>(), QStringLiteral("cannot copy a folder into itself")));
+    buttonOf<QPushButton>(window_->findChild<ErrorBar*>(), QStringLiteral("&Skip"))->click();
+    QTRY_VERIFY(window_->findChild<LogBar*>());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    idle();
+    QVERIFY(QDir(a_ + "/folder/inside/deeper").exists());
+    QVERIFY(!QFile::exists(a_ + "/folder/inside/folder"));
+
+    // Data that holds no files is not for the list.
+    {
+        QMimeData text;
+        text.setText(QStringLiteral("just words"));
+        QDragEnterEvent enter(QPointF(below), Qt::CopyAction, &text, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view->viewport(), &enter);
+        QDropEvent event(QPointF(below), Qt::CopyAction, &text, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view->viewport(), &event);
+        QVERIFY(window_->findChildren<core::Job*>().isEmpty());
+    }
+}
+
+void WindowTest::dropsFromAnotherProgram()
+{
+    // Files dragged in from elsewhere, and what moves the marks (#242).
+    QTemporaryDir elsewhere;
+    write(elsewhere.path() + "/from far.txt", "far");
+    write(elsewhere.path() + "/cut me.txt", "cut");
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("sub")));
+    auto* model = qobject_cast<ListModel*>(tab->view()->model());
+    std::vector<core::Location> files;
+    bool cut = false;
+
+    // Plain text/uri-list, as a browser or another file manager sends it.
+    QMimeData plain;
+    plain.setData(QStringLiteral("text/uri-list"),
+                  QUrl::fromLocalFile(elsewhere.path() + "/from far.txt").toEncoded() + "\r\n");
+    QVERIFY(uris::holdsFiles(&plain));
+    QVERIFY(uris::read(&plain, &files, &cut));
+    QCOMPARE(files, std::vector<core::Location>({loc(elsewhere.path() + "/from far.txt")}));
+    QVERIFY(!cut);
+    QVERIFY(model->canDropMimeData(&plain, Qt::CopyAction, -1, -1, {}));
+    QVERIFY(model->dropMimeData(&plain, Qt::CopyAction, -1, -1, {}));
+    QTRY_VERIFY(QFile::exists(a_ + "/from far.txt"));
+    QVERIFY(QFile::exists(elsewhere.path() + "/from far.txt"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+
+    // The GNOME form says cut or copy; the list reads the files from it
+    // and the drop's own action decides.
+    QMimeData gnome;
+    gnome.setData(QStringLiteral("x-special/gnome-copied-files"),
+                  "cut\n" + QUrl::fromLocalFile(elsewhere.path() + "/cut me.txt").toEncoded() + "\n");
+    QVERIFY(uris::read(&gnome, &files, &cut));
+    QVERIFY(cut);
+    QCOMPARE(files.size(), 1u);
+    QVERIFY(model->dropMimeData(&gnome, Qt::MoveAction, -1, -1, model->index(model->rowOf("sub"), 0)));
+    QTRY_VERIFY(QFile::exists(a_ + "/sub/cut me.txt"));
+    QTRY_VERIFY(!QFile::exists(elsewhere.path() + "/cut me.txt"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+
+    // Nothing in it: turned down, by the check and by the drop.
+    QMimeData empty;
+    QVERIFY(!uris::holdsFiles(&empty));
+    QVERIFY(!uris::read(&empty, &files, &cut));
+    QVERIFY(!model->canDropMimeData(&empty, Qt::CopyAction, -1, -1, {}));
+    QVERIFY(!model->dropMimeData(&empty, Qt::CopyAction, -1, -1, {}));
+    QVERIFY(!uris::holdsFiles(nullptr));
+    QMimeData blank;
+    blank.setData(QStringLiteral("x-special/gnome-copied-files"), "copy\n\n");
+    QVERIFY(!uris::read(&blank, &files, &cut));
+    QVERIFY(!model->dropMimeData(&blank, Qt::CopyAction, -1, -1, {}));
+
+    // Between the panes: the marks that were dragged are spent when the
+    // job ends, and the cursor of the source stays in the list.
+    Tab* other = right()->activeTab();
+    QTRY_VERIFY(other->entryNames().contains(QStringLiteral("from-b.txt")));
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    tab->execute(Command::Mark);
+    tab->execute(Command::Mark);
+    QCOMPARE(tab->markedCount(), 2);
+    auto* target = qobject_cast<ListModel*>(other->view()->model());
+    const std::unique_ptr<QMimeData> dragged(model->mimeData({model->index(model->rowOf("one.txt"), 0)}));
+    QVERIFY(target->dropMimeData(dragged.get(), Qt::MoveAction, -1, -1, {}));
+    QTRY_VERIFY(QFile::exists(b_ + "/one.txt") && QFile::exists(b_ + "/two.txt"));
+    QTRY_VERIFY(!QFile::exists(a_ + "/one.txt") && !QFile::exists(a_ + "/two.txt"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    QTRY_COMPARE(tab->markedCount(), 0);
+    QTRY_VERIFY(!tab->entryNames().contains(QStringLiteral("one.txt")));
+    QTRY_VERIFY(!tab->currentName().isEmpty());
+    QTRY_VERIFY(other->entryNames().contains(QStringLiteral("two.txt")));
+    // And one undo takes the move back.
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(QFile::exists(a_ + "/one.txt") && QFile::exists(a_ + "/two.txt"));
+}
+
 void WindowTest::tabStripMenu()
 {
     // The right pane's strip while the left pane is the active one: the
@@ -379,7 +619,8 @@ void WindowTest::tabStripMenu()
     QVERIFY(menu);
     QList<int> expected;
     for (const menu::Entry& e : menu::contextEntries(menu::Context::Tabs))
-        expected << int(e.command);
+        if (e.command != Command::None)  // a separator
+            expected << int(e.command);
     QCOMPARE(commandsOf(menu), expected);
     QVERIFY(choose(menu, Command::NewTab));
     QCOMPARE(right()->tabCount(), 2);
@@ -591,21 +832,27 @@ void WindowTest::functionBarLayers()
     QTRY_COMPARE(window_->size(), before);
     // Too narrow even for two rows, what does not fit is cut at the
     // end: the key and the start of the word stay (#104).
+    // One row is the widest layer's and this bar shows the plain one,
+    // so how narrow it must be for a cut depends on the font and on what
+    // the other layers hold: narrower by steps until one is seen.
     {
         FuncBar narrow;
-        narrow.resize(oneRow * 2 / 5, 2 * rowHeight);
         narrow.show();
         const auto own = narrow.findChildren<QToolButton*>();
         bool cut = false;
-        for (int i = 0; i < own.size(); ++i) {
-            const QString shown = narrow.shownLabel(i);
-            QVERIFY2(shown.startsWith(QStringLiteral("F%1").arg(i + 1)), qPrintable(shown));
-            QString head = shown;
-            if (head.endsWith(QChar(0x2026))) {
-                head.chop(1);
-                cut = true;
+        for (int width = oneRow * 2 / 5; !cut && width > oneRow / 6; width = width * 9 / 10) {
+            narrow.resize(width, 2 * rowHeight);
+            QCoreApplication::processEvents();
+            for (int i = 0; i < own.size(); ++i) {
+                const QString shown = narrow.shownLabel(i);
+                QVERIFY2(shown.startsWith(QStringLiteral("F%1").arg(i + 1)), qPrintable(shown));
+                QString head = shown;
+                if (head.endsWith(QChar(0x2026))) {
+                    head.chop(1);
+                    cut = true;
+                }
+                QVERIFY2(own[i]->text().startsWith(head), qPrintable(shown));
             }
-            QVERIFY2(own[i]->text().startsWith(head), qPrintable(shown));
         }
         QVERIFY(cut);
     }
@@ -1397,6 +1644,59 @@ void WindowTest::findResultsPack()
     QTRY_COMPARE(found->entryNames().size(), 2);
 }
 
+void WindowTest::packPanelTakesAPassword()
+{
+    // The pack panel had no place for a password (#236).
+    if (QStandardPaths::findExecutable(QStringLiteral("7z")).isEmpty())
+        QSKIP("needs 7z");
+    window_->execute(Command::Pack);
+    auto* panel = left()->findChild<PackPanel*>();
+    QVERIFY(panel && panel->isVisible());
+    QLineEdit* password = nullptr;
+    for (QLineEdit* edit : panel->findChildren<QLineEdit*>())
+        if (edit->echoMode() == QLineEdit::Password)
+            password = edit;
+    QVERIFY(password);
+    // The first combo box is the format: a tar has nowhere to keep one.
+    auto* format = panel->findChild<QComboBox*>();
+    format->setCurrentIndex(format->findText(QStringLiteral("tar.gz")));
+    QVERIFY(!password->isEnabled());
+    QCOMPARE(password->placeholderText(), QStringLiteral("zip and 7z only"));
+    format->setCurrentIndex(format->findText(QStringLiteral("7z")));
+    QVERIFY(password->isEnabled());
+
+    QSignalSpy accepted(panel, &PackPanel::accepted);
+    password->setFocus();
+    QTest::keyClicks(password, QStringLiteral("hunter2"));
+    QTest::keyClick(password, Qt::Key_Return);
+    QCOMPARE(accepted.count(), 1);
+    QCOMPARE(accepted.first().at(4).toByteArray(), QByteArray("hunter2"));
+    QTRY_VERIFY(window_->findChildren<core::Job*>().isEmpty());
+    const QStringList made = QDir(b_).entryList({QStringLiteral("*.7z")});
+    QCOMPARE(made.size(), 1);
+    // Its names are not to be read without the password.
+    QProcess list;
+    list.start(QStringLiteral("bsdtar"), {QStringLiteral("-tf"), b_ + '/' + made.first()});
+    QVERIFY(list.waitForFinished(10000));
+    QVERIFY(list.exitCode() != 0);
+    QVERIFY(!list.readAllStandardOutput().contains(".txt"));
+
+    // The next archive does not inherit it, and it is in no file.
+    window_->execute(Command::Pack);
+    QVERIFY(panel->isVisible());
+    QVERIFY(password->text().isEmpty());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+    window_->close();
+    const QDir root(QFileInfo(a_).path());
+    const QStringList kept = root.entryList({QStringLiteral("*.ini")});
+    QVERIFY(!kept.isEmpty());
+    for (const QString& name : kept) {
+        QFile file(root.filePath(name));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY2(!file.readAll().contains("hunter2"), qPrintable(name));
+    }
+}
+
 void WindowTest::deleteInResultsKeepsTheCursor()
 {
     // A tab that is not watched (results here; any remote folder) is
@@ -1596,7 +1896,7 @@ void WindowTest::backAndForwardKeys()
     QCOMPARE(buttons[0]->text(), QStringLiteral("F1 Back"));
     QCOMPARE(buttons[1]->text(), QStringLiteral("F2 Forward"));
     QVERIFY(buttons[0]->isEnabled());
-    QVERIFY(!buttons[9]->isEnabled());
+    QCOMPARE(buttons[9]->text(), QStringLiteral("F10 Tab right"));
     QTest::keyRelease(tab->view(), Qt::Key_Shift, Qt::ControlModifier);
     QTest::keyRelease(tab->view(), Qt::Key_Control);
 
@@ -1751,6 +2051,305 @@ void WindowTest::viewerFindsAndGoes()
     QVERIFY(line().contains(QStringLiteral("frecency")));
     QTest::keyClick(text, Qt::Key_Escape);
     QTRY_VERIFY(view->hasFocus());
+}
+
+void WindowTest::pathAndNameAsText()
+{
+    // Ctrl+C copies files; a path or a name as text had to be typed (#226).
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("two.txt")));
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    QClipboard* clip = QApplication::clipboard();
+    window_->execute(Command::CopyPath);
+    QCOMPARE(clip->text(), a_ + "/one.txt");
+    QVERIFY(!clip->mimeData()->hasUrls());  // text, not the file
+    QVERIFY(shows(left(), QStringLiteral("Copied as text: ") + a_ + "/one.txt"));
+    QTest::keyClick(tab->view(), Qt::Key_F6, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(clip->text(), QStringLiteral("one.txt"));
+
+    // The marks, a line each, in list order.
+    tab->markGlob(QStringLiteral("*.txt"), true);
+    QCOMPARE(tab->markedCount(), 2);
+    QTest::keyClick(tab->view(), Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(clip->text(), a_ + "/one.txt\n" + a_ + "/two.txt");
+    QVERIFY(shows(left(), QStringLiteral("2 paths")));
+    window_->execute(Command::CopyName);
+    QCOMPARE(clip->text(), QStringLiteral("one.txt\ntwo.txt"));
+    QCOMPARE(tab->markedCount(), 2);  // nothing was done to them
+}
+
+void WindowTest::findTakesTerms()
+{
+    // Find by content from the window (#228); a term that cannot be read
+    // is said and no tab opens.
+    write(a_ + "/sub/holds.txt", "the Word is in here");
+    const int tabs = left()->tabCount();
+    window_->execute(Command::Find);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("text:word")));
+    Q_EMIT window_->findChild<PromptBar*>()->accepted(QStringLiteral("size>big"));
+    QCOMPARE(left()->tabCount(), tabs);
+    QVERIFY(shows(left(), QStringLiteral("Find cannot read size>big")));
+
+    window_->execute(Command::Find);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    Q_EMIT window_->findChild<PromptBar*>()->accepted(QStringLiteral("text:word"));
+    QCOMPARE(left()->tabCount(), tabs + 1);
+    Tab* found = left()->activeTab();
+    QTRY_COMPARE(found->entryNames(), QStringList({"sub/holds.txt"}));
+    QTRY_VERIFY(shows(left(), QStringLiteral("1 match for text:word")));
+}
+
+void WindowTest::linkIntoTheOtherPane()
+{
+    // Shift+F7 asks where, the other pane's folder offered (#230).
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("one.txt")));
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    QTest::keyClick(tab->view(), Qt::Key_F7, Qt::ShiftModifier);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("Link to one.txt in")));
+    QCOMPARE(promptEdit()->text(), b_);
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_COMPARE(QFileInfo(b_ + "/one.txt").symLinkTarget(), a_ + "/one.txt");
+    QTRY_VERIFY(!window_->findChild<core::Job*>());
+    QTRY_VERIFY(right()->activeTab()->entryNames().contains(QStringLiteral("one.txt")));
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(!QFileInfo(b_ + "/one.txt").isSymLink());
+    QVERIFY(QFile::exists(a_ + "/one.txt"));
+}
+
+void WindowTest::panesSwapAndFollow()
+{
+    // One pane set from the other (#232).
+    Tab* l = left()->activeTab();
+    Tab* r = right()->activeTab();
+    QTRY_VERIFY(l->entryNames().contains(QStringLiteral("two.txt")));
+    l->reloadWithCursor("two.txt");
+    QTRY_COMPARE(l->currentName(), QByteArray("two.txt"));
+    QTRY_VERIFY(l->view()->hasFocus());
+    const QByteArray atB = r->currentName();
+    QVERIFY(!atB.isEmpty());
+
+    // Swap: the folders change sides, each cursor with its folder, and
+    // the active pane stays the active one.
+    QTest::keyClick(l->view(), Qt::Key_U, Qt::ControlModifier);
+    QTRY_COMPARE(l->location(), loc(b_));
+    QTRY_COMPARE(r->location(), loc(a_));
+    QTRY_COMPARE(l->currentName(), atB);
+    QTRY_COMPARE(r->currentName(), QByteArray("two.txt"));
+    QVERIFY(l->view()->hasFocus());
+    // It is a navigation: Back in each tab undoes it.
+    QTRY_VERIFY(l->canGoBack() && r->canGoBack());
+    window_->execute(Command::SwapPanes);
+    QTRY_COMPARE(l->location(), loc(a_));
+    QTRY_COMPARE(r->location(), loc(b_));
+    QTRY_COMPARE(l->currentName(), QByteArray("two.txt"));
+
+    // Other pane here: the same folder on both sides, the cursor on the same item.
+    QTest::keyClick(l->view(), Qt::Key_F4, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_COMPARE(r->location(), loc(a_));
+    QTRY_COMPARE(r->currentName(), QByteArray("two.txt"));
+    QCOMPARE(l->location(), loc(a_));
+    // Again, with the cursor elsewhere: only the cursor moves.
+    l->reloadWithCursor("one.txt");
+    QTRY_COMPARE(l->currentName(), QByteArray("one.txt"));
+    window_->execute(Command::OtherPaneHere);
+    QTRY_COMPARE(r->currentName(), QByteArray("one.txt"));
+
+    // A locked tab on the other side stays: the folder opens beside it.
+    r->navigate(loc(b_));
+    QTRY_COMPARE(r->location(), loc(b_));
+    QTRY_VERIFY(!r->currentName().isEmpty());
+    r->setLocked(true);
+    const int tabs = right()->tabCount();
+    window_->execute(Command::OtherPaneHere);
+    QCOMPARE(right()->tabCount(), tabs + 1);
+    QCOMPARE(r->location(), loc(b_));
+    QTRY_COMPARE(right()->activeTab()->location(), loc(a_));
+    QTRY_COMPARE(right()->activeTab()->currentName(), QByteArray("one.txt"));
+}
+
+void WindowTest::tabsMoveAlongTheStrip()
+{
+    // Tabs stayed in the order they were opened (#234).
+    Pane* pane = left();
+    Tab* first = pane->activeTab();
+    Tab* second = pane->newTab(loc(a_ + "/sub"));
+    Tab* third = pane->newTab(loc(b_));
+    QTRY_COMPARE(third->location(), loc(b_));
+    QTRY_VERIFY(third->view()->hasFocus());
+    third->setLocked(true);
+    auto* bar = pane->findChild<QTabBar*>();
+    auto order = [&] { return pane->tabs(); };
+    auto titles = [&] {
+        QStringList t;
+        for (int i = 0; i < bar->count(); ++i)
+            t << bar->tabText(i);
+        return t;
+    };
+    const QStringList before = titles();
+    QCOMPARE(order(), QList<Tab*>({first, second, third}));
+
+    // Left by the key: the tab and its title change place with the
+    // neighbour, it stays the one shown and keeps its lock and focus.
+    QTest::keyClick(third->view(), Qt::Key_PageUp, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(order(), QList<Tab*>({first, third, second}));
+    QCOMPARE(titles(), QStringList({before[0], before[2], before[1]}));
+    QCOMPARE(pane->activeTab(), third);
+    QCOMPARE(bar->currentIndex(), 1);
+    QVERIFY(third->isLocked());
+    QVERIFY(third->isVisible() && !second->isVisible());
+    QVERIFY(third->view()->hasFocus());
+    window_->execute(Command::MoveTabLeft);
+    QCOMPARE(order(), QList<Tab*>({third, first, second}));
+    window_->execute(Command::MoveTabLeft);  // at the end: stays
+    QCOMPARE(order(), QList<Tab*>({third, first, second}));
+    QTest::keyClick(third->view(), Qt::Key_F10, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(order(), QList<Tab*>({first, third, second}));
+
+    // Switching still shows the tab its title names.
+    window_->execute(Command::NextTab);
+    QCOMPARE(pane->activeTab(), second);
+    QTRY_VERIFY(second->isVisible());
+    window_->execute(Command::PrevTab);
+    QCOMPARE(pane->activeTab(), third);
+
+    // What a drag ends in: another tab than the current one moved.
+    bar->moveTab(0, 2);
+    QCOMPARE(order(), QList<Tab*>({third, second, first}));
+    QCOMPARE(pane->activeTab(), third);
+    QVERIFY(third->isVisible());
+
+    // A drag with the mouse: the first tab pulled past the second.
+    {
+        const QPoint from = bar->tabRect(0).center();
+        const QPoint to(bar->tabRect(1).right() - 2, from.y());
+        QTest::mousePress(bar, Qt::LeftButton, {}, from);
+        for (int x = from.x(); x <= to.x(); x += 8)
+            QTest::mouseMove(bar, QPoint(x, from.y()));
+        QTest::mouseMove(bar, to);
+        QTest::mouseRelease(bar, Qt::LeftButton, {}, to);
+        QCOMPARE(order(), QList<Tab*>({second, third, first}));
+        QCOMPARE(pane->activeTab(), third);
+        QTRY_VERIFY(third->isVisible());
+        bar->moveTab(1, 0);  // back, for what follows
+        QCOMPARE(order(), QList<Tab*>({third, second, first}));
+    }
+
+    // The session keeps the order.
+    window_->close();
+    const auto saved = config_->session().left;
+    QCOMPARE(saved.size(), 3);
+    QCOMPARE(saved[0].uri, loc(b_).uri());
+    QVERIFY(saved[0].locked);
+    QCOMPARE(saved[2].uri, loc(a_).uri());
+}
+
+void WindowTest::newFoldersSeveralAndNested()
+{
+    // F7 with several names and a path (#238).
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("one.txt")));
+    window_->execute(Command::Mkdir);
+    QTRY_VERIFY(promptEdit());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("a; b; c/d")));
+    QTest::keyClicks(promptEdit(), QStringLiteral("y2026/m12/photos; docs; sub; ../out"));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFileInfo(a_ + "/y2026/m12/photos").isDir());
+    QTRY_VERIFY(QFileInfo(a_ + "/docs").isDir());
+    // The cursor on the first, the list and the tree with the new ones.
+    QTRY_COMPARE(tab->currentName(), QByteArray("y2026"));
+    QVERIFY(tab->entryNames().contains(QStringLiteral("docs")));
+    // What was there and what points outside are said; nothing left the folder.
+    QTRY_VERIFY(shows(left(), QStringLiteral("sub: ")));
+    QVERIFY(shows(left(), QStringLiteral("../out: not a name below this folder")));
+    QVERIFY(!QFileInfo::exists(QFileInfo(a_).path() + "/out"));
+
+    // One undo for all of it, and only for what was made.
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(!QFileInfo::exists(a_ + "/y2026"));
+    QTRY_VERIFY(!QFileInfo::exists(a_ + "/docs"));
+    QVERIFY(QFileInfo(a_ + "/sub").isDir());
+
+    // One plain name goes the old way.
+    window_->execute(Command::Mkdir);
+    QTRY_VERIFY(promptEdit());
+    QTest::keyClicks(promptEdit(), QStringLiteral("plain"));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFileInfo(a_ + "/plain").isDir());
+    QTRY_COMPARE(tab->currentName(), QByteArray("plain"));
+}
+
+void WindowTest::expandKeysAndArrow()
+{
+    // A folder opened inside the list from the keyboard and the mouse (#240).
+    write(a_ + "/sub/inner.txt", "inside");
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("sub")));
+    tab->reloadWithCursor("sub");
+    QTRY_COMPARE(tab->currentName(), QByteArray("sub"));
+    auto* model = qobject_cast<ListModel*>(tab->view()->model());
+
+    QTest::keyClick(tab->view(), Qt::Key_Right, Qt::ShiftModifier);
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);
+    QCOMPARE(tab->location(), loc(a_));  // opened in place, not gone into
+    QVERIFY(shows(left(), QStringLiteral("4 items")));
+
+    // A row inside is copied like any: F5 offers the other pane.
+    tab->view()->setCurrentIndex(model->index(model->rowOf("sub/inner.txt"), 0));
+    QTest::keyClick(tab->view(), Qt::Key_F5);
+    QTRY_VERIFY(promptEdit());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("Copy inner.txt to")));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFile::exists(b_ + "/inner.txt"));
+    QTRY_VERIFY(!window_->findChild<core::Job*>());
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);  // still open after the job
+
+    // Shift+Left from inside closes the folder and lands on it.
+    tab->view()->setCurrentIndex(model->index(model->rowOf("sub/inner.txt"), 0));
+    QTest::keyClick(tab->view(), Qt::Key_Left, Qt::ShiftModifier);
+    QCOMPARE(model->rowOf("sub/inner.txt"), -1);
+    QCOMPARE(tab->currentName(), QByteArray("sub"));
+
+    // The function keys of the sixth layer, which the bar names.
+    QTest::keyClick(tab->view(), Qt::Key_F2, Qt::AltModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);
+    const auto* bar = window_->findChild<FuncBar*>();
+    QTest::keyPress(tab->view(), Qt::Key_Alt);
+    QTest::keyPress(tab->view(), Qt::Key_Shift, Qt::AltModifier);
+    QCOMPARE(bar->findChild<QLabel*>()->text(), QStringLiteral("Alt+Shift"));
+    QCOMPARE(bar->findChildren<QToolButton*>().value(0)->text(), QStringLiteral("F1 Collapse"));
+    QCOMPARE(bar->findChildren<QToolButton*>().value(1)->text(), QStringLiteral("F2 Expand"));
+    QTest::keyRelease(tab->view(), Qt::Key_Shift, Qt::AltModifier);
+    QTest::keyRelease(tab->view(), Qt::Key_Alt);
+
+    // The arrow before an open folder: a click closes it, one more opens
+    // it; a click on the name beside it only moves the cursor.
+    const QModelIndex sub = model->index(model->rowOf("sub"), 0);
+    const QRect cell = tab->view()->visualRect(sub);
+    const int step = tab->view()->style()->pixelMetric(QStyle::PM_TreeViewIndentation, nullptr, tab->view());
+    const QPoint arrow(cell.left() + step / 2, cell.center().y());
+    QTest::mouseClick(tab->view()->viewport(), Qt::LeftButton, {}, arrow);
+    QCOMPARE(model->rowOf("sub/inner.txt"), -1);
+    // Nothing is open now, so there is no arrow there: the same spot is the row.
+    QTest::mouseClick(tab->view()->viewport(), Qt::LeftButton, {}, arrow);
+    QCOMPARE(model->rowOf("sub/inner.txt"), -1);
+    window_->execute(Command::Expand);
+    QTRY_VERIFY(model->rowOf("sub/inner.txt") >= 0);
+    const QRect inner = tab->view()->visualRect(model->index(model->rowOf("sub/inner.txt"), 0));
+    QTest::mouseClick(tab->view()->viewport(), Qt::LeftButton, {}, QPoint(inner.left() + 3 * step, inner.center().y()));
+    QCOMPARE(tab->currentName(), QByteArray("sub/inner.txt"));
+    QVERIFY(model->rowOf("sub/inner.txt") >= 0);
+
+    // In Find results there is nothing to open: said, and nothing happens.
+    Tab* found = left()->newSearchTab(loc(a_), QStringLiteral("sub"));
+    QTRY_COMPARE(found->entryNames(), QStringList({"sub"}));
+    window_->execute(Command::Expand);
+    QVERIFY(shows(left(), QStringLiteral("Folders expand in a folder's own list")));
+    QCOMPARE(found->entryNames().size(), 1);
 }
 
 void WindowTest::revealFromALockedTab()

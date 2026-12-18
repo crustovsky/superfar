@@ -27,7 +27,7 @@ These are the product. When in doubt, they win.
 4. **Folder tree on the left.** One tree for the window that follows the
    active tab of the active pane. Selecting a folder navigates that tab.
 5. **Function key bar, not menus.** A clickable bar at the bottom shows
-   F1 to F10 with their actions; holding Shift, Ctrl, Alt or Ctrl+Shift relabels it.
+   F1 to F10 with their actions; a held Shift, Ctrl, Alt, Ctrl+Shift or Alt+Shift relabels it.
    The menu bar is hidden; F9 shows it; a right click has a short menu.
 6. **Folder counts and sizes.** Folders show their item count by default on
    local filesystems. An opt-in mode (per tab, toggled from the function
@@ -84,13 +84,13 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Each command has a function key where one fits (the bar shows it), chords
   second. Shift: the plain key in another form (F9, F10: undo, redo). Ctrl: what
   is shown, F1 to F4 the window, F5 to F10 the tab. Alt: tools, panels, then marks;
-  never Alt+F4. Ctrl+Shift: the overflow, F1 / F2 back and forward (Alt+Left / Right)
-- Tab switches panes; Shift+Tab focuses the tree; Ctrl+T new tab (same
-  folder), Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab cycle; Ctrl+F10 (Ctrl+Shift+L)
-  locks a tab so navigation opens a new tab (shown as [name])
+  never Alt+F4. Ctrl+Shift: the overflow, F1 / F2 back, forward (Alt+Left / Right); then Alt+Shift
+- Tab switches panes; Shift+Tab the tree; Ctrl+Shift+F3 (Ctrl+U) swaps the panes'
+  folders, Ctrl+Shift+F4 brings the other here; Ctrl+T new tab, Ctrl+W close, Ctrl+Tab
+  cycles, Ctrl+Shift+F9 / F10 or a drag move it, Ctrl+F10 (Ctrl+Shift+L) locks it ([name])
 - F1 help (Shift+F1 about), F2 rename inline (Tab: the row's mode and
   owner cells, when shown), F3 view (/ finds, n next, : line, w wraps; a folder:
-  compute size), F4 edit, F5 copy, F6 move, F7 mkdir, F8 trash, F9 menu, F10 quit
+  compute size), F4 edit, F5 copy, F6 move, F7 mkdir (a; b/c), F8 trash, F9 menu, F10 quit
 - Shift+F2 multi-rename panel for the marked items (wildcard, regex,
   find and replace, {n} numbering, case, presets)
 - Shift+F5 folder sync panel: compares the active tab with the other
@@ -98,16 +98,16 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   checked differences through the job engine
 - Shift+F6 extracts the marked archives whole, one job each, into the other
   pane's folder or one typed (made if missing); on an archive's right-click menu
-- Alt+F5 pack panel: the marked items into a new zip, tar.gz, tar.xz,
-  tar.zst or 7z (name, level, this folder or the other pane's) by
-  bsdtar in a child, with progress, conflict and abort like a copy
+- Alt+F5 pack panel: the marked items into a new zip, tar.gz, tar.xz, tar.zst
+  or 7z (name, level, this folder or the other pane's) by bsdtar in a child, like
+  a copy; a zip or 7z under a password is 7z's, the password on its stdin
 - Ctrl+F3 the tree; Ctrl+F5 recursive sizes and counts for the tab (Items
   shows the direct count otherwise); Ctrl+F6 thumbnails (tumbler over D-Bus,
   taller rows); Ctrl+F7 (Ctrl+H) hidden files; Ctrl+F8 the column list;
   Ctrl+F9 syntax colours (bat); a header click sorts, a drag moves it
-- Shift+F4 new file, Shift+F8 delete permanently (confirm in window), Alt+F7
-  find in tree (fuzzy, results in a tab); Ctrl+Z (Shift+F9) undoes the last file
-  operation, Ctrl+Shift+Z redoes; in the trash Ctrl+Shift+F7 restores, F8 empties it
+- Shift+F4 new file, Shift+F7 links in the other pane, Shift+F8 delete for good, Alt+F7 find
+  in tree (fuzzy name; size>1M, newer:7d, text:word; results in a tab); Ctrl+Z
+  (Shift+F9) undoes, Ctrl+Shift+Z redoes; in the trash Ctrl+Shift+F7 restores, F8 empties
 - Insert or Shift+Down selects and moves down, Shift+Up selects and moves
   up; Space selects when the filter is empty; Alt+F9 (Ctrl+=) / Alt+F10
   (Ctrl+-) select and deselect by glob; Ctrl+A all; Alt+F8 (*) inverts;
@@ -121,11 +121,11 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Alt+F6 (Ctrl+D) bookmarks the current folder (or removes the bookmark)
 - Type to quick-filter the current tab (fuzzy, prefix-biased). Backspace
   edits the filter while one is set and goes up otherwise; Esc clears it
-- Backspace and Left go up; Right and Enter open the cursor folder;
-  Enter on an archive (zip, tar.*, 7z, rar, iso, ...) opens it as a
-  read-only folder listed by bsdtar in a child process, F5 extracts the
-  marked members to the other pane. A password is asked in the window, kept
-  while the tab is in there, never stored, never in argv; 7z is optional
+- Backspace and Left go up; Right and Enter open the cursor folder, Shift+Right
+  (Alt+Shift+F2) expands it in the list, Shift+Left (Alt+Shift+F1) collapses; Enter
+  on an archive (zip, tar.*, 7z, rar, iso, ...) opens it as a read-only folder listed
+  by bsdtar in a child, F5 extracts the marked members to the other pane. A password is
+  asked in the window, kept for the stay, never stored, never in argv; 7z is optional
 - Ctrl+L edits the path (accepts remote URIs and admin:///path, root by
   polkit; an unmounted one is mounted, credentials asked in the window);
   Alt+F1 (Ctrl+G) go to folder, fuzzy over history by frecency; Ctrl+R reloads
@@ -134,7 +134,7 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Ctrl+Space focuses the command line, which runs in the active tab's
   directory in a terminal (xdg-terminal-exec, else $TERMINAL, else a known
   one) and holds the window until Enter; Ctrl+Enter inserts the name; Alt+F3
-  that terminal there
+  that terminal there; Ctrl+Shift+F5 (Ctrl+Shift+C) / F6 copy paths / names as text
 - Ctrl+F4 (Ctrl+Q) preview (Ctrl+Home / PgUp / PgDown / End page a PDF or
   seek, Ctrl+P plays, Ctrl+M mutes video, Ctrl+0 zooms); Ctrl+C / X / V cross apps
 
@@ -183,8 +183,8 @@ src/core/             no widgets, GIO only, tested headless with QtTest
   sort.cpp            natural sort by GLib collation key, dirs first
   unixattrs.cpp       mode and owner as text and back, id names cached
   dirsize.cpp         recursive size and count walker (see rule 9)
-  jobs/               copy, move, trash, delete, extract, pack, attributes,
-                      undo: one worker thread each, progress, pause, skip,
+  jobs/               copy, move, link, trash, delete, restore, extract, pack,
+                      attributes, undo: one worker thread each, progress, pause, skip,
                       cancel, conflict policy, error log. Copy and move are
                       g_file_copy and g_file_move with a progress callback:
                       Pause blocks in it, Skip cancels the per-file
@@ -202,7 +202,7 @@ src/app/
   mainwindow*.cpp     tree, two panes, preview, keys; _jobs, _prompts, _session
   tree.cpp            QTreeView over a lazy model, folders only
   pane/pane.cpp       tab strip, active tab, path bar, status line
-  pane/tab*.cpp       one folder view: location, filter, marks, find results
+  pane/tab*.cpp       one folder view: location, filter, marks, find results, expander
   pane/listmodel*.cpp QAbstractTableModel over core's vector<Entry>
   pane/columns.cpp    the column table: name, label, width, default, sort
   pane/delegate.cpp   row painting: cursor outline, marks, palette roles
@@ -307,7 +307,7 @@ A release is three steps, because main only takes pull requests:
    in CMakeLists.txt (the one source) and the PKGBUILD.
 2. `--tag X.Y.Z`, after the merge, tags main. release.yml refuses a tag that
    disagrees with CMakeLists.txt, builds the pacman package and the binary
-   tarball on Arch and attaches both to a GitHub release.
+   tarball on Arch and attaches both, with SHA256SUMS, to a GitHub release.
 3. `--checksum X.Y.Z` opens the pull request with the tag tarball's checksum
    in the PKGBUILD, which is then copied to the AUR.
 
@@ -317,11 +317,11 @@ The rules on GitHub are files in `.github/rulesets/`, applied by
 `tools/protect.sh`. simplex and C64UV carry the same files and scripts:
 change all three together.
 
-Before a release: ctest in an `-fsanitize=address,undefined` build
-(tests/test_hostile.cpp is the input fuzz, tests/test_window.cpp the whole
-window), clang-tidy with the bugprone, cert, performance and clang-analyzer
-checks, a render with a light theme and one with plain Fusion, and a soak of
-tabs opening and closing while memory is sampled: it must plateau. `unshare
+CI also runs ctest and the smoke sessions in an `-fsanitize=address,undefined`
+build (tests/test_hostile.cpp is the input fuzz, tests/test_window.cpp the
+whole window) and `tools/tidy.sh`: clang-tidy with the checks in .clang-tidy,
+any finding fails. Before a release: a render with a light theme and one with
+plain Fusion, and a soak of tabs while memory is sampled: it must plateau. `unshare
 -Urm tools/screenshots.sh` re-renders the README screenshots.
 
 ## Non-goals

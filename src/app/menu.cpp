@@ -29,7 +29,8 @@ const std::vector<Group>& groups()
             {Command::Activate, "&Open"}, {Command::OpenWith, "Open &with"}, {Command::View, "&View"},
             {Command::Edit, "&Edit"}, {Command::Preview, "&Preview"}, {Command::Properties, "P&roperties"},
             {Command::None, ""},
-            {Command::Copy, "&Copy"}, {Command::Move, "&Move"}, {Command::Pack, "Pac&k into an archive"},
+            {Command::Copy, "&Copy"}, {Command::Move, "&Move"}, {Command::Link, "&Link to"},
+            {Command::Pack, "Pac&k into an archive"},
             {Command::Extract, "E&xtract to"},
             {Command::Rename, "Re&name"},
             {Command::MultiRename, "Multi-rename"}, {Command::Mkdir, "New &folder"}, {Command::NewFile, "New f&ile"},
@@ -48,10 +49,12 @@ const std::vector<Group>& groups()
             {Command::None, ""},
             {Command::CopyClip, "&Copy to clipboard"}, {Command::CutClip, "Cu&t to clipboard"},
             {Command::Paste, "&Paste"},
+            {Command::CopyPath, "Copy the pat&h as text"}, {Command::CopyName, "Copy the &name as text"},
         }},
         {"&Go", {
             {Command::GoUp, "&Up"}, {Command::Back, "Bac&k"}, {Command::Forward, "For&ward"},
             {Command::EditPath, "&Path"}, {Command::GoTo, "&Go to"},
+            {Command::SwapPanes, "Swap the pa&nes"}, {Command::OtherPaneHere, "&Other pane here"},
             {Command::Find, "&Find in tree"}, {Command::Bookmark, "&Bookmark this folder"},
             {Command::Sync, "&Sync with the other pane"}, {Command::Reload, "&Reload"},
             {Command::OpenTerminal, "T&erminal here"},
@@ -61,6 +64,7 @@ const std::vector<Group>& groups()
             {Command::ToggleThumbnails, "&Thumbnails"}, {Command::Columns, "Col&umns"},
             {Command::ToggleHighlight, "S&yntax colours"}, {Command::PreviewZoom, "&Zoom the previewed image"},
             {Command::PreviewMute, "Sou&nd of previewed videos"},
+            {Command::Expand, "E&xpand the folder in the list"}, {Command::Collapse, "C&ollapse it"},
             {Command::None, ""},
             {Command::HideLeft, "&Left pane"}, {Command::HideRight, "&Right pane"},
             {Command::SwitchPane, "Switch &pane"}, {Command::ToggleTree, "Folder &tree"},
@@ -70,6 +74,7 @@ const std::vector<Group>& groups()
         {"&Tabs", {
             {Command::NewTab, "&New tab"}, {Command::CloseTab, "&Close tab"},
             {Command::NextTab, "Ne&xt tab"}, {Command::PrevTab, "&Previous tab"}, {Command::LockTab, "&Lock tab"},
+            {Command::MoveTabLeft, "Move tab le&ft"}, {Command::MoveTabRight, "Move tab ri&ght"},
         }},
         {"&Help", {
             {Command::Help, "&Keys"}, {Command::About, "&About"},
@@ -95,11 +100,13 @@ const std::vector<Entry>& contextEntries(Context context)
     using keymap::Command;
     static const std::vector<Entry> item = {
         {Command::Activate}, {Command::OpenWith}, {Command::View}, {Command::Edit}, {Command::Preview},
+        {Command::Expand, "E&xpand here"}, {Command::Collapse, "Co&llapse"},
         {Command::None},
-        {Command::Copy}, {Command::Move}, {Command::Rename}, {Command::MultiRename}, {Command::Pack},
+        {Command::Copy}, {Command::Move}, {Command::Link}, {Command::Rename}, {Command::MultiRename}, {Command::Pack},
         {Command::Trash}, {Command::DeletePermanent},
         {Command::None},
         {Command::CopyClip}, {Command::CutClip}, {Command::Paste},
+        {Command::CopyPath}, {Command::CopyName},
         {Command::None},
         {Command::Properties},
     };
@@ -113,6 +120,7 @@ const std::vector<Entry>& contextEntries(Context context)
         {Command::Restore, "Re&store"}, {Command::DeletePermanent},
         {Command::None},
         {Command::View}, {Command::Preview}, {Command::Properties},
+        {Command::CopyPath}, {Command::CopyName},
         {Command::None},
         {Command::EmptyTrash},
     };
@@ -131,6 +139,8 @@ const std::vector<Entry>& contextEntries(Context context)
     };
     static const std::vector<Entry> tabs = {
         {Command::NewTab}, {Command::CloseTab}, {Command::LockTab},
+        {Command::None},
+        {Command::MoveTabLeft}, {Command::MoveTabRight},
     };
     // A click in the tree has already taken the active tab to the
     // folder, so these act on it.
@@ -168,7 +178,7 @@ QString entryText(const Entry& entry)
 }
 
 void popup(QWidget* parent, Context context, const QString& title, const QPoint& globalPos,
-           std::function<void(keymap::Command)> run)
+           const std::function<void(keymap::Command)>& run)
 {
     auto* m = new QMenu(parent);
     m->setAttribute(Qt::WA_DeleteOnClose);
@@ -189,7 +199,7 @@ void popup(QWidget* parent, Context context, const QString& title, const QPoint&
     m->popup(globalPos);
 }
 
-void build(QMenuBar* bar, std::function<void(keymap::Command)> run)
+void build(QMenuBar* bar, const std::function<void(keymap::Command)>& run)
 {
     for (const Group& g : groups()) {
         QMenu* m = bar->addMenu(QString::fromLatin1(g.title));

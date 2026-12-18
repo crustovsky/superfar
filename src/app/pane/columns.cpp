@@ -18,6 +18,7 @@ const Spec kSpecs[ColumnCount] = {
     {"modified", QT_TRANSLATE_NOOP("columns", "Modified"), true, false, core::SortBy::Modified},
     {"permissions", QT_TRANSLATE_NOOP("columns", "Permissions"), false, false, core::SortBy::Permissions},
     {"owner", QT_TRANSLATE_NOOP("columns", "Owner"), false, false, core::SortBy::Owner},
+    {"ext", QT_TRANSLATE_NOOP("columns", "Ext"), false, false, core::SortBy::Extension},
 };
 
 } // namespace
@@ -59,6 +60,7 @@ QString widest(int column)
         static const QString mine = core::IdNames().owner(::geteuid(), ::getegid());
         return mine.size() > 9 ? mine : QStringLiteral("root:root");
     }
+    case ExtColumn: return QStringLiteral("torrent");  // longer ones are cut; the edge drags
     default: return {};
     }
 }

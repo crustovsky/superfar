@@ -111,9 +111,19 @@ void ListView::fitName()
     applying_ = false;
 }
 
+void ListView::reset()
+{
+    QTreeView::reset();
+    fitName();
+}
+
 int ListView::nameFloor() const
 {
-    return iconSize().width() + QFontMetrics(font()).horizontalAdvance(QLatin1Char('x')) * 8;
+    // Names inside expanded folders stand further in: the floor moves
+    // with them, so the deepest keeps as much room as a name has flat.
+    const auto* m = qobject_cast<const ListModel*>(model());
+    const int indent = m && m->nested() ? (m->deepestLevel() + 1) * RowDelegate::indentStep(this) : 0;
+    return indent + iconSize().width() + QFontMetrics(font()).horizontalAdvance(QLatin1Char('x')) * 8;
 }
 
 void ListView::resizeEvent(QResizeEvent* event)
@@ -199,6 +209,18 @@ void ListView::mousePressEvent(QMouseEvent* event)
         return;
     }
     if (event->button() == Qt::LeftButton) {
+        // The arrow before a folder's icon, there while folders are
+        // expanded in the list: it opens and closes, and nothing else.
+        const QModelIndex at = indexAt(event->pos());
+        const int depth = at.data(ListModel::DepthRole).toInt();
+        if (at.isValid() && at.column() == ListModel::NameColumn && depth >= 0 && at.data(ListModel::IsDirRole).toBool()) {
+            const int step = RowDelegate::indentStep(this);
+            const int left = visualRect(at).left() + depth * step;
+            if (event->pos().x() >= left && event->pos().x() < left + step) {
+                Q_EMIT branchClicked(at);
+                return;
+            }
+        }
         pressPos_ = event->pos();
         pressRow_ = indexAt(event->pos()).row();
     }

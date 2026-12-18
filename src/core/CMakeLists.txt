@@ -33,6 +33,7 @@ qt_add_library(superfar_core STATIC
   unixattrs.cpp
   jobs/job.cpp
   jobs/transfer.cpp
+  jobs/link.cpp
   jobs/remove.cpp
   jobs/undo.cpp
   jobs/queue.cpp

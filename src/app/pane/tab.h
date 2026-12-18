@@ -16,9 +16,11 @@
 #include "pane/markstore.h"
 
 #include <QSet>
+#include <functional>
 #include <optional>
 #include <QWidget>
 
+class Expander;
 class ListModel;
 class ListView;
 struct Services;
@@ -108,6 +110,15 @@ public:
     core::SortBy sortBy() const;
     bool sortAscending() const;
     void setSort(core::SortBy by, bool ascending);
+    // A folder's entries inside the list, below it (tab_expand.cpp):
+    // the cursor folder opens; collapse closes it, or from an entry
+    // inside one the folder that is in. Until the tab leaves the folder.
+    void expand();
+    void collapse();
+    bool isExpanded(const QByteArray& name) const;
+    // A job ended in dir: if that is a folder open in the list, it is
+    // listed again (its monitor may be none, on a remote backend).
+    void relistExpanded(const core::Location& dir);
     // A locked tab keeps its folder: navigation opens a new tab instead.
     void setLocked(bool on) { locked_ = on; }
     bool isLocked() const { return locked_; }
@@ -174,6 +185,9 @@ private:
     void stashMarks();
     void restoreMarks();
     void keepWhatWasDone();
+    void wireExpander();
+    void changeNesting(const std::function<void()>& change);
+    void refreshExpanded();
 
     core::Location location_;
     quint64 generation_ = 0;
@@ -188,6 +202,7 @@ private:
     bool namesEncrypted_ = false;
     core::SpaceQuery* space_;
     core::Monitor* monitor_;
+    Expander* expander_;  // the folders open inside the list
     ListModel* model_;
     ListView* view_;
     QByteArray cursorName_;       // where the cursor goes once the load ends

@@ -57,6 +57,7 @@ QString Job::title() const
     case JobKind::Undo: return tr("Undo");
     case JobKind::Redo: return tr("Redo");
     case JobKind::Restore: return tr("Restore");
+    case JobKind::Link: return tr("Link");
     }
     return {};
 }

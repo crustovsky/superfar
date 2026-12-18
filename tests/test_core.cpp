@@ -94,6 +94,7 @@ private Q_SLOTS:
     void bookmarks();
     void mountsAndTrash();
     void findInTree();
+    void findByContentSizeAndDate();
     void findStaysOnTheRootsDevice();
     void bookmarkToggle();
     void thumbnails();
@@ -746,6 +747,83 @@ void CoreTest::findInTree()
     finder.cancel();
     QTest::qWait(50);
     QVERIFY(fin.isEmpty());
+}
+
+void CoreTest::findByContentSizeAndDate()
+{
+    // Find matched names only (#228). The line now takes terms.
+    const qint64 now = QDateTime(QDate(2026, 12, 18), QTime(12, 0)).toSecsSinceEpoch();
+    using core::FindQuery;
+    FindQuery q = FindQuery::parse(QStringLiteral("report size>10M SIZE<2g newer:7d older:2026-12-18 text:\"Two Words\" final"), now);
+    QVERIFY(q.error.isEmpty());
+    QCOMPARE(q.name, QStringLiteral("report final"));
+    QCOMPARE(*q.largerThan, quint64(10) * 1024 * 1024);
+    QCOMPARE(*q.smallerThan, quint64(2) * 1024 * 1024 * 1024);
+    QCOMPARE(*q.newerThan, now - 7 * 24 * 3600);
+    QCOMPARE(*q.olderThan, QDate(2026, 12, 18).startOfDay().toSecsSinceEpoch());
+    QCOMPARE(q.text, QByteArray("Two Words"));
+    QVERIFY(q.textExact);  // a capital makes case count
+    QVERIFY(q.filesOnly());
+    QCOMPARE(*FindQuery::parse(QStringLiteral("size>1.5k"), now).largerThan, quint64(1536));
+    QCOMPARE(*FindQuery::parse(QStringLiteral("size<300"), now).smallerThan, quint64(300));
+    QCOMPARE(*FindQuery::parse(QStringLiteral("older:2h"), now).olderThan, now - 7200);
+    QVERIFY(!FindQuery::parse(QStringLiteral("text:word"), now).textExact);
+    QVERIFY(!FindQuery::parse(QStringLiteral("newer:1m"), now).filesOnly());
+    for (const char* bad : {"size>big", "size<", "newer:soon", "older:2026-13-40", "text:"})
+        QVERIFY2(FindQuery::parse(QString::fromLatin1(bad), now).error.contains(QLatin1String(bad)), bad);
+    // A word that only looks like a term is part of the name.
+    QCOMPARE(FindQuery::parse(QStringLiteral("resize> notes"), now).name, QStringLiteral("resize> notes"));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString d = tmp.path();
+    QVERIFY(QDir(d).mkpath("sub/logs"));
+    auto put = [&](const QString& rel, const QByteArray& content, int daysOld) {
+        QFile f(d + '/' + rel);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(content);
+        f.close();
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(-daysOld), QFileDevice::FileModificationTime));
+    };
+    put("small.txt", "nothing here", 0);
+    put("sub/notes.txt", "a line\nThe Needle is here\n", 3);
+    put("sub/logs/old.log", QByteArray(5000, 'x') + "needle at the end", 400);
+    // The text across the edge of two pieces the file is read in.
+    put("sub/logs/big.bin", QByteArray(256 * 1024 - 3, '\0') + "needle" + QByteArray(300000, '\1'), 20);
+    QFile::link("notes.txt", d + "/sub/link-to-notes");
+    const core::Location root = core::Location::fromPath(QFile::encodeName(d));
+    auto search = [&](const QString& pattern) {
+        core::Finder finder;
+        QStringList names;
+        bool done = false;
+        connect(&finder, &core::Finder::matches, [&](quint64, std::vector<core::Entry> e) {
+            for (const auto& entry : e)
+                names << entry.display;
+        });
+        connect(&finder, &core::Finder::finished, [&](quint64, quint64) { done = true; });
+        finder.start(root, pattern, 1);
+        while (!done)
+            QTest::qWait(5);
+        names.sort();
+        return names;
+    };
+    // Content: small letters match either case, a capital only itself;
+    // a link is not read, a folder never matches.
+    QCOMPARE(search(QStringLiteral("text:needle")), QStringList({"sub/logs/big.bin", "sub/logs/old.log", "sub/notes.txt"}));
+    QCOMPARE(search(QStringLiteral("text:Needle")), QStringList({"sub/notes.txt"}));
+    QCOMPARE(search(QStringLiteral("text:\"needle is\"")), QStringList({"sub/notes.txt"}));
+    QCOMPARE(search(QStringLiteral("text:absent")), QStringList());
+    // Size, alone and with a name; folders are not files.
+    QCOMPARE(search(QStringLiteral("size>4k")), QStringList({"sub/logs/big.bin", "sub/logs/old.log"}));
+    QCOMPARE(search(QStringLiteral("size>4k size<100k")), QStringList({"sub/logs/old.log"}));
+    QCOMPARE(search(QStringLiteral("log size<1M")), QStringList({"sub/logs/old.log"}));
+    // Time: folders count too, made just now.
+    QCOMPARE(search(QStringLiteral("newer:1d")), QStringList({"small.txt", "sub", "sub/link-to-notes", "sub/logs"}));
+    QCOMPARE(search(QStringLiteral("older:1y")), QStringList({"sub/logs/old.log"}));
+    QCOMPARE(search(QStringLiteral("older:7d newer:1m text:needle")), QStringList({"sub/logs/big.bin"}));
+    // A term that cannot be read finds nothing rather than everything.
+    QCOMPARE(search(QStringLiteral("size>huge")), QStringList());
 }
 
 // #152: the filesystem to stay on is the root's, not the first subfolder's.
@@ -2323,6 +2401,25 @@ void CoreTest::sortByPermissionsAndOwner()
     QCOMPARE(core::sortFromName(QStringLiteral("permissions")), core::SortBy::Permissions);
     QCOMPARE(core::sortFromName(QStringLiteral("owner")), core::SortBy::Owner);
     QCOMPARE(QByteArray(core::sortName(core::SortBy::Owner)), QByteArray("owner"));
+
+    // By extension (#224): what follows the last dot, case apart. Files
+    // without one come first, a leading dot is not one, folders have
+    // none and stay first by name; equal extensions by name.
+    v = {make("b.TXT", false, 0644, 0, 0), make("a.txt", false, 0644, 0, 0), make("z.c", false, 0644, 0, 0),
+         make("readme", false, 0644, 0, 0), make(".bashrc", false, 0644, 0, 0), make("x.tar.gz", false, 0644, 0, 0),
+         make("end.", false, 0644, 0, 0), make("dir.d", true, 0755, 0, 0), make("adir", true, 0755, 0, 0)};
+    for (auto& e : v)
+        core::computeSortKey(e);
+    QCOMPARE(core::extensionOf(v[5]).toString(), QStringLiteral("gz"));
+    QVERIFY(core::extensionOf(v[4]).isEmpty());
+    QVERIFY(core::extensionOf(v[6]).isEmpty());
+    QVERIFY(core::extensionOf(v[7]).isEmpty());
+    core::sortEntries(v, core::SortBy::Extension, true);
+    QCOMPARE(names(), QStringList({"adir", "dir.d", ".bashrc", "end.", "readme", "z.c", "x.tar.gz", "a.txt", "b.TXT"}));
+    core::sortEntries(v, core::SortBy::Extension, false);
+    QCOMPARE(names(), QStringList({"dir.d", "adir", "b.TXT", "a.txt", "x.tar.gz", "z.c", "readme", "end.", ".bashrc"}));
+    QCOMPARE(core::sortFromName(QStringLiteral("extension")), core::SortBy::Extension);
+    QCOMPARE(QByteArray(core::sortName(core::SortBy::Extension)), QByteArray("extension"));
 }
 
 void CoreTest::ownerChanges()

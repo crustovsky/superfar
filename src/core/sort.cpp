@@ -53,6 +53,16 @@ int compareValue(const Value& a, const Value& b, bool ascending)
 
 } // namespace
 
+QStringView extensionOf(const Entry& entry)
+{
+    if (entry.isDir())
+        return {};
+    // A Find row is a path below the root: the name is its last part.
+    const QStringView name = QStringView(entry.display).mid(entry.display.lastIndexOf(QLatin1Char('/')) + 1);
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    return dot <= 0 ? QStringView() : name.mid(dot + 1);
+}
+
 void sortEntries(std::vector<Entry>& entries, SortBy by, bool ascending,
                  const QHash<QByteArray, quint64>& folderValues, IdNames* names)
 {
@@ -75,6 +85,9 @@ void sortEntries(std::vector<Entry>& entries, SortBy by, bool ascending,
             c = compareValue(a.modified, b.modified, ascending);
         } else if (by == SortBy::Permissions) {
             c = compareValue(a.mode & 07777u, b.mode & 07777u, ascending);
+        } else if (by == SortBy::Extension) {
+            const int order = extensionOf(a).compare(extensionOf(b), Qt::CaseInsensitive);
+            c = order == 0 ? 0 : (order < 0) == ascending ? -1 : 1;
         } else if (by == SortBy::Owner) {
             // Most rows share an owner: the names are asked for only
             // where the ids differ.
@@ -108,6 +121,7 @@ const char* sortName(SortBy by)
     case SortBy::Items: return "items";
     case SortBy::Permissions: return "permissions";
     case SortBy::Owner: return "owner";
+    case SortBy::Extension: return "extension";
     case SortBy::Name: break;
     }
     return "name";
@@ -115,7 +129,7 @@ const char* sortName(SortBy by)
 
 SortBy sortFromName(const QString& name)
 {
-    for (SortBy by : {SortBy::Size, SortBy::Modified, SortBy::Items, SortBy::Permissions, SortBy::Owner})
+    for (SortBy by : {SortBy::Size, SortBy::Modified, SortBy::Items, SortBy::Permissions, SortBy::Owner, SortBy::Extension})
         if (name == QLatin1String(sortName(by)))
             return by;
     return SortBy::Name;

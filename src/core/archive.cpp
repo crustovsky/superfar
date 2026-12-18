@@ -204,7 +204,10 @@ std::vector<ArchiveEntry> parseArchiveListing(const QByteArray& output, int curr
             // A device has "major,minor" where the size is.
             const bool sized = isNumber(size) || (size.contains(',') && isNumber(QByteArray(size).replace(',', "")));
             const bool timed = (last.size() == 5 && last[2] == ':') || (last.size() == 4 && isNumber(last));
-            if (sized && (month = monthIndex(text(i))) != 0 && day >= 1 && day <= 31 && timed)
+            if (!sized)
+                continue;
+            month = monthIndex(text(i));
+            if (month != 0 && day >= 1 && day <= 31 && timed)
                 at = i;
         }
         if (at == 0)

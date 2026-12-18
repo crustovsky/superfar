@@ -57,7 +57,7 @@ VideoInfo parseVideoInfo(const QByteArray& json)
         info.duration = finitePositive(root.value(QLatin1String("format")).toObject().value(QLatin1String("duration")));
     // Phones record sideways and say so; ffmpeg turns the frames upright.
     double rotation = 0;
-    for (const QJsonValue& side : stream.value(QLatin1String("side_data_list")).toArray())
+    for (const auto& side : stream.value(QLatin1String("side_data_list")).toArray())
         if (const QJsonValue r = side.toObject().value(QLatin1String("rotation")); r.isDouble())
             rotation = r.toDouble();
     if (rotation == 0)
@@ -163,9 +163,10 @@ void FrameStreamer::probe(const Location& file, quint64 generation)
         Q_EMIT failed(generation, QStringLiteral("video plays from local files only"), true);
         return;
     }
-    const char* argv[] = {"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height,r_frame_rate,avg_frame_rate,duration:stream_side_data=rotation"
-                          ":stream_tags=rotate:format=duration",
+    // One argument, in two pieces for the line's length.
+    static const char entries[] = "stream=width,height,r_frame_rate,avg_frame_rate,duration:stream_side_data=rotation"
+                                  ":stream_tags=rotate:format=duration";
+    const char* argv[] = {"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries,
                           "-of", "json", "-protocol_whitelist", "file", path.constData(), nullptr};
     probe_.setOutputLimit(1 << 20);  // a description, not the film
     probe_.run(argv, [this, generation](const Child::Result& r) {

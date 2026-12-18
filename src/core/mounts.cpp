@@ -217,7 +217,7 @@ GMountOperation* Mounts::newOperation()
 {
     GMountOperation* op = g_mount_operation_new();
     const quint64 token = nextToken_++;
-    g_object_set_data(G_OBJECT(op), "superfar-token", reinterpret_cast<gpointer>(static_cast<quintptr>(token)));
+    g_object_set_data(G_OBJECT(op), "superfar-token", reinterpret_cast<gpointer>(static_cast<quintptr>(token)));  // NOLINT(performance-no-int-to-ptr): a number in GObject data
     g_signal_connect(op, "ask-password", G_CALLBACK(onAskPassword), this);
     g_signal_connect(op, "ask-question", G_CALLBACK(onAskQuestion), this);
     prompts_.emplace_back(token, G_MOUNT_OPERATION(g_object_ref(op)));

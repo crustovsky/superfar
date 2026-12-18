@@ -28,14 +28,19 @@ class ListModel : public QAbstractTableModel {
 public:
     using Column = columns::Column;  // the table in columns.h
     using enum columns::Column;
-    enum Role { PartialRole = Qt::UserRole + 1, IsDirRole };  // PartialRole: a total still being walked
+    // PartialRole: a total still being walked. DepthRole: how many
+    // folders the row is inside, -1 while the list is flat; ExpandedRole:
+    // a folder whose entries follow it.
+    enum Role { PartialRole = Qt::UserRole + 1, IsDirRole, DepthRole, ExpandedRole };
     static Column columnOf(core::SortBy by);
     static core::SortBy sortOf(int column);
 
     ListModel(core::DirSizePool* sizes, core::Thumbnailer* thumbs, QObject* parent = nullptr);
 
-    // A new folder: drops entries and caches.
-    void reset(const core::Location& dir);
+    // A new folder: drops entries and caches. again: the same folder is
+    // listed anew, and what is inside its expanded folders is held back
+    // to stand under those still there when the load is complete.
+    void reset(const core::Location& dir, bool again = false);
     // Appends a batch while loading; the batch is sorted on its own.
     void append(std::vector<core::Entry> batch);
     // Known values for rows no query can answer (archive members).
@@ -46,6 +51,19 @@ public:
 
     void setShowHidden(bool on);
     bool showHidden() const { return showHidden_; }
+
+    // Folders expanded in place (listmodel_nest.cpp). Their entries are
+    // rows like any other, named by their path below the folder shown
+    // ("sub/file") and kept right after their folder by every sort.
+    // setChildren puts a listing under its folder in place of what was
+    // there (false: the folder is no row); removeChildren closes it and
+    // all below. One reset each; marks stay with their names.
+    bool setChildren(const QByteArray& parent, std::vector<core::Entry> children);
+    void removeChildren(const QByteArray& parent);
+    bool isExpanded(const QByteArray& name) const { return expanded_.contains(name); }
+    bool nested() const { return !expanded_.isEmpty(); }
+    QList<QByteArray> expandedFolders() const;  // parents before what is below them
+    int deepestLevel() const;  // of a row inside an expanded folder; 0 while the list is flat
 
     // The order of the rows: one full sort and reset. Folders always
     // come first; under Items, and under Size with recursive sizes on,
@@ -163,6 +181,11 @@ private:
     void rebuildRows();
     void rowsRepaint();
     void sortEntries();
+    void nest();  // each folder's entries behind it, in the order the sort gave them
+    void dropBelow(const QByteArray& parent, const QSet<QByteArray>* staying);
+    void rebuildKeepingMarks(const std::function<void()>& change);
+    void holdNested();     // before the reset of a reload
+    void releaseNested();  // into the entries of the completed load
     bool sortNeedsFolders() const;
     QHash<QByteArray, quint64> folderValues() const;
     void requestSortValues();
@@ -182,6 +205,11 @@ private:
     std::vector<quint8> marked_;  // per entry
     int markedCount_ = 0;
     QHash<QByteArray, int> rowOfName_;
+    QSet<QByteArray> expanded_;  // folders whose entries are among the rows
+    struct Held {
+        QList<QByteArray> expanded;
+        std::vector<core::Entry> entries;
+    } held_;  // over a reload
     bool showHidden_ = false;
     QString filter_;
     core::SortBy sortBy_ = core::SortBy::Name;

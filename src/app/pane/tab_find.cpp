@@ -4,6 +4,7 @@
 
 #include "core/listing.h"
 #include "counted.h"
+#include "pane/expander.h"
 #include "pane/listmodel.h"
 
 void Tab::search(const core::Location& root, const QString& pattern)
@@ -19,6 +20,7 @@ void Tab::search(const core::Location& root, const QString& pattern)
     spaceText_.clear();
     if (!again)
         model_->setFilter(QString());
+    expander_->setRoot(root);
     model_->reset(root);
     loading_ = true;
     finder_->start(root, pattern, generation_);

@@ -1,7 +1,7 @@
 // Alt+F5: pack the marked items into a new archive, a panel in place of
-// the list (rule 10). Name, format, level and destination; Enter packs,
-// Esc closes. The choices other than the name come back next time from
-// the state file.
+// the list (rule 10). Name, format, level, destination and, for a zip
+// or a 7z, a password; Enter packs, Esc closes. The choices other than
+// the name and the password come back next time from the state file.
 #pragma once
 
 #include "core/location.h"
@@ -29,9 +29,10 @@ public:
 Q_SIGNALS:
     void closed();
     // The archive name with its extension, bsdtar's --options value
-    // (empty for none) and the folder it goes into.
+    // (empty for none), the folder it goes into and the password, empty
+    // for none.
     void accepted(const QByteArray& archiveName, const QByteArray& options, const core::Location& destination,
-                  bool queued);
+                  bool queued, const QByteArray& password);
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -50,6 +51,8 @@ private:
     QComboBox* format_;
     QComboBox* level_;
     QComboBox* destination_;
+    QLineEdit* password_;
+    QLabel* note_;  // why a password cannot be had
     QPushButton* queue_;
     QPushButton* packBtn_;
 };

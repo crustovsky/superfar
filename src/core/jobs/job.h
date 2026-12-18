@@ -23,7 +23,7 @@ typedef struct _GError GError;
 
 namespace core {
 
-enum class JobKind { Copy, Move, Trash, Delete, Extract, Pack, Attributes, Undo, Redo, Restore };
+enum class JobKind { Copy, Move, Trash, Delete, Extract, Pack, Attributes, Undo, Redo, Restore, Link };
 
 struct JobProgress {
     enum class Phase { Scanning, Running, Done };

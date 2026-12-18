@@ -3,6 +3,7 @@
 #include "pane/tab.h"
 
 #include "core/sort.h"
+#include "pane/expander.h"
 #include "pane/listmodel.h"
 #include "pane/listview.h"
 
@@ -97,6 +98,7 @@ void Tab::showArchiveDir(const QByteArray& dir)
             metas.insert(leaf, m);
         }
     }
+    expander_->setRoot(location_);
     model_->reset(location_);
     std::vector<core::Entry> batch;
     for (auto it = rows.cbegin(); it != rows.cend(); ++it)

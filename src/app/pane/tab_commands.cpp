@@ -39,6 +39,12 @@ bool Tab::execute(keymap::Command command)
         else if (cur.isValid())
             model_->toggleMarked(cur.row());
         return true;
+    case Command::Expand:
+        expand();
+        return true;
+    case Command::Collapse:
+        collapse();
+        return true;
     case Command::Cancel:
         if (model_->filter().isEmpty())
             return false;

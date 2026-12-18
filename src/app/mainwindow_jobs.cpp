@@ -6,6 +6,7 @@
 #include "counted.h"
 #include "core/admin.h"
 #include "core/jobs/extract.h"
+#include "core/jobs/link.h"
 #include "core/jobs/remove.h"
 #include "core/jobs/transfer.h"
 #include "core/jobs/undo.h"
@@ -83,6 +84,31 @@ void MainWindow::startTransfer(bool move)
     });
 }
 
+void MainWindow::startLink()
+{
+    Tab* tab = active_->activeTab();
+    if (tab->isArchive()) {
+        active_->showMessage(tr("Archives are read-only here"));
+        return;
+    }
+    const auto sources = tab->selectedLocations();
+    if (sources.empty())
+        return;
+    const QString what = tab->selectionText();
+    PromptBar* bar = strip_->prompt(tr("Link to %1 in").arg(what), tr("Link"),
+                                    otherPane()->activeTab()->location().displayPath(), true);
+    const core::Location from = tab->location();
+    connect(bar, &PromptBar::accepted, this, [this, bar, tab = QPointer<Tab>(tab), from, sources, what](const QString& text) {
+        const core::Location target = core::Location::fromCommandLine(QFile::encodeName(text.trimmed()));
+        if (!target.isValid())
+            return;
+        auto* job = new core::LinkJob(sources, target);
+        job->setSubject(what);
+        job->setPlan(tr("links to %1 from %2 in %3").arg(what, from.displayPath(), target.displayPath()));
+        runJob(job, tab, from, target, bar->queued());
+    });
+}
+
 void MainWindow::extractArchives()
 {
     Tab* tab = active_->activeTab();
@@ -129,6 +155,31 @@ void MainWindow::copyToClipboard(bool cut)
     QApplication::clipboard()->setMimeData(uris::make(files, cut));
     active_->showMessage(cut ? tr("%1 cut").arg(counted(static_cast<qint64>(files.size()), tr("item"), tr("items")))
                              : tr("%1 copied").arg(counted(static_cast<qint64>(files.size()), tr("item"), tr("items"))));
+}
+
+void MainWindow::copyAsText(bool names)
+{
+    const Tab* tab = active_->activeTab();
+    QStringList lines;
+    if (tab->isArchive()) {
+        // A member has no path of its own: the archive's, and its below.
+        const QString archive = QFile::decodeName(tab->archiveFile().path());
+        for (const QByteArray& member : tab->archiveMembers())
+            lines << (names ? QFile::decodeName(member.mid(member.lastIndexOf('/') + 1))
+                            : archive + QLatin1Char('/') + QFile::decodeName(member));
+    } else {
+        for (const core::Location& item : tab->selectedLocations())
+            lines << (names           ? QFile::decodeName(item.basename())
+                      : item.isNative() ? QFile::decodeName(item.path())
+                                        : item.uri());
+    }
+    if (lines.isEmpty())
+        return;
+    QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
+    const qint64 n = lines.size();
+    active_->showMessage(n == 1 ? tr("Copied as text: %1").arg(lines.first())
+                         : names ? tr("Copied as text: %1").arg(counted(n, tr("name"), tr("names")))
+                                 : tr("Copied as text: %1").arg(counted(n, tr("path"), tr("paths"))));
 }
 
 void MainWindow::paste()
@@ -257,6 +308,8 @@ void MainWindow::refreshAt(const core::Location& dir)
         for (Tab* tab : pane->tabs())
             if (tab->location() == dir && !tab->monitoring())
                 tab->reload();
+            else
+                tab->relistExpanded(dir);  // open inside the list of a folder above
 }
 
 void MainWindow::onJobFinished(core::Job* job)

@@ -88,12 +88,14 @@ void AppTest::functionKeyLayers()
     using keymap::Command;
     const struct { Qt::KeyboardModifiers mod; QStringList row; } layers[] = {
         {Qt::NoModifier, {"Help", "Rename", "View", "Edit", "Copy", "Move", "Mkdir", "Trash", "Menu", "Quit"}},
-        {Qt::ShiftModifier, {"About", "MultiRename", "OpenWith", "NewFile", "Sync", "Extract", "-", "DeletePermanent", "Undo", "Redo"}},
+        {Qt::ShiftModifier, {"About", "MultiRename", "OpenWith", "NewFile", "Sync", "Extract", "Link", "DeletePermanent", "Undo", "Redo"}},
         {Qt::ControlModifier, {"HideLeft", "HideRight", "ToggleTree", "Preview", "ToggleSizes", "ToggleThumbnails",
                                "ToggleHidden", "Columns", "ToggleHighlight", "LockTab"}},
         {Qt::AltModifier, {"GoTo", "Properties", "OpenTerminal", "-", "Pack", "Bookmark", "Find", "InvertMarks", "MarkGlob", "UnmarkGlob"}},
         // The fifth layer, for what the three had no room left for (#216).
-        {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "-", "-", "-", "-", "Restore", "EmptyTrash", "-", "-"}},
+        {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "SwapPanes", "OtherPaneHere", "CopyPath", "CopyName", "Restore", "EmptyTrash", "MoveTabLeft", "MoveTabRight"}},
+        // And the sixth, once that was full (#240).
+        {Qt::AltModifier | Qt::ShiftModifier, {"Collapse", "Expand", "-", "-", "-", "-", "-", "-", "-", "-"}},
     };
     for (const auto& layer : layers) {
         QStringList row;
@@ -139,10 +141,10 @@ void AppTest::functionKeyLayers()
     QCOMPARE(keymap::lookup(QKeySequence(Qt::ALT | Qt::Key_F4)), Command::None);
     // The help carries the same grid, a row per key.
     const QString text = help::text();
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\n {5}plain +Shift +Ctrl +Alt +Ctrl\\+Shift\\n"))));
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF2 +Rename +Multi-rename +Right +Properties +Forward\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\n {5}plain +Shift +Ctrl +Alt +Ctrl\\+Shift +Alt\\+Shift\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF2 +Rename +Multi-rename +Right +Properties +Forward +Expand\\n"))));
     QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF3 +View +Open with +Tree"))));
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF10 +Quit +Redo +Lock +Deselect\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF10 +Quit +Redo +Lock +Deselect +Tab right *\\n"))));
 }
 
 void AppTest::keyShownInMenus()
@@ -219,18 +221,18 @@ void AppTest::columnLayout()
     QCOMPARE(plain.order.size(), int(ColumnCount));
     QCOMPARE(plain.order.first(), int(NameColumn));
     QCOMPARE(plain.orderNames().mid(0, 4), QStringList({"name", "size", "items", "modified"}));
-    // Permissions and Owner exist, last and off until asked for.
-    QCOMPARE(plain.orderNames().mid(4), QStringList({"permissions", "owner"}));
-    QCOMPARE(plain.hiddenNames(), QStringList({"permissions", "owner"}));
+    // Permissions, Owner and Ext exist, last and off until asked for.
+    QCOMPARE(plain.orderNames().mid(4), QStringList({"permissions", "owner", "ext"}));
+    QCOMPARE(plain.hiddenNames(), QStringList({"permissions", "owner", "ext"}));
     // Listing one in the order asks for it; hidden= still has the last word.
-    QCOMPARE(Layout::from({"name", "owner", "size"}, {}).hiddenNames(), QStringList{"permissions"});
-    QCOMPARE(Layout::from({"name", "owner", "size"}, {"owner"}).hiddenNames(), QStringList({"owner", "permissions"}));
+    QCOMPARE(Layout::from({"name", "owner", "size"}, {}).hiddenNames(), QStringList({"permissions", "ext"}));
+    QCOMPARE(Layout::from({"name", "owner", "size"}, {"owner"}).hiddenNames(), QStringList({"owner", "permissions", "ext"}));
 
     // A saved order is kept; Name comes first wherever it was written,
     // unknown names and repeats are dropped, the unlisted follow.
     const Layout moved = Layout::from({"modified", "bogus", "name", "modified", "size"}, {"items", "name", "nope"});
     QCOMPARE(moved.orderNames().mid(0, 4), QStringList({"name", "modified", "size", "items"}));
-    QCOMPARE(moved.hiddenNames(), QStringList({"items", "permissions", "owner"}));  // Name cannot be hidden
+    QCOMPARE(moved.hiddenNames(), QStringList({"items", "permissions", "owner", "ext"}));  // Name cannot be hidden
     QVERIFY(!moved.hidden[NameColumn]);
 
     // Names and back: what the state stores reads as the same layout.

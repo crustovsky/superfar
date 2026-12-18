@@ -423,7 +423,7 @@ bool describeStored(const Location& item, UndoItem* out)
         return false;
     const QByteArray trash = path.left(cut);
     const QByteArray infoFile = trash + "/info/" + path.mid(cut + 7) + ".trashinfo";
-    GStatBuf st;
+    GStatBuf st{};
     GKeyFile* keys = g_key_file_new();
     QByteArray original;
     if (g_key_file_load_from_file(keys, infoFile.constData(), G_KEY_FILE_NONE, nullptr) && g_lstat(infoFile.constData(), &st) == 0) {

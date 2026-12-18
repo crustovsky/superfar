@@ -10,6 +10,7 @@
 #include "core/sort.h"
 #include "core/trash.h"
 #include "menu.h"
+#include "pane/expander.h"
 #include "pane/listmodel.h"
 #include "pane/listview.h"
 #include "services.h"
@@ -31,6 +32,7 @@ Tab::Tab(const Services& services, QWidget* parent)
     , lister_(new core::ArchiveLister(this))
     , space_(new core::SpaceQuery(this))
     , monitor_(new core::Monitor(this))
+    , expander_(new Expander(this))
     , model_(new ListModel(services.sizes, services.thumbs, this))
     , view_(new ListView(this))
 {
@@ -84,6 +86,7 @@ Tab::Tab(const Services& services, QWidget* parent)
     connect(view_, &ListView::sortChanged, this, &Tab::applySort);
     connect(model_, &ListModel::resortNeeded, this, &Tab::resort);
     connect(model_, &ListModel::dropRequested, this, &Tab::dropRequested);
+    wireExpander();
     connect(view_, &ListView::editingFinished, this, [this] {
         if (dirty_ && current_) {
             dirty_ = false;
@@ -244,9 +247,11 @@ void Tab::load(const core::Location& dir)
     monitor_->stop();
     location_ = dir;
     spaceText_.clear();
-    if (!again)
+    if (!again) {
         model_->setFilter(QString());
-    model_->reset(dir);
+        expander_->setRoot(dir);  // nothing is open in another folder
+    }
+    model_->reset(dir, again);
     loading_ = true;
     listing_->start(dir, generation_);
     Q_EMIT locationChanged(location_);
@@ -396,6 +401,7 @@ void Tab::onFinished(quint64 generation)
     updateStatus();
     space_->request(location_, generation_);
     monitor_->watch(location_, listing_->stamp());
+    refreshExpanded();
     if (benchReporter_)
         bench::mark("loaded");
     history_.arrived(location_);

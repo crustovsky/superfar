@@ -86,6 +86,28 @@ bool RowDelegate::eventFilter(QObject* editor, QEvent* event)
     return QStyledItemDelegate::eventFilter(editor, event);
 }
 
+int RowDelegate::indentStep(const QWidget* widget)
+{
+    const QStyle* style = widget ? widget->style() : QApplication::style();
+    return style->pixelMetric(QStyle::PM_TreeViewIndentation, nullptr, widget);
+}
+
+int RowDelegate::indentOf(const QModelIndex& index, const QWidget* widget)
+{
+    if (index.column() != ListModel::NameColumn)
+        return 0;
+    const int depth = index.data(ListModel::DepthRole).toInt();
+    return depth < 0 ? 0 : (depth + 1) * indentStep(widget);  // the last step is the arrow's
+}
+
+void RowDelegate::updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option,
+                                       const QModelIndex& index) const
+{
+    QStyleOptionViewItem opt = option;
+    opt.rect.setLeft(opt.rect.left() + indentOf(index, option.widget));
+    QStyledItemDelegate::updateEditorGeometry(editor, opt, index);
+}
+
 void RowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
                         const QModelIndex& index) const
 {
@@ -109,6 +131,21 @@ void RowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
 
     const QWidget* widget = opt.widget;
     QStyle* style = widget ? widget->style() : QApplication::style();
+    if (const int indent = indentOf(index, widget); indent > 0) {
+        // The row's own background under the room left free, then the
+        // arrow in its last step, then the cell as ever, further in.
+        style->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, painter, widget);
+        const int step = indentStep(widget);
+        if (index.data(ListModel::IsDirRole).toBool()) {
+            QStyleOptionViewItem branch = opt;
+            branch.rect = QRect(opt.rect.left() + indent - step, opt.rect.top(), step, opt.rect.height());
+            branch.state |= QStyle::State_Children;
+            if (index.data(ListModel::ExpandedRole).toBool())
+                branch.state |= QStyle::State_Open;
+            style->drawPrimitive(QStyle::PE_IndicatorBranch, &branch, painter, widget);
+        }
+        opt.rect.setLeft(opt.rect.left() + indent);
+    }
     if (index.column() == ListModel::NameColumn) {
         // The style lays out the whole name and centres the line that
         // makes, then draws what fits: a character from a taller font in

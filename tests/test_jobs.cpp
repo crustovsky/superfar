@@ -5,6 +5,7 @@
 #include "core/fileops.h"
 #include "core/jobs/attributes.h"
 #include "core/jobs/extract.h"
+#include "core/jobs/link.h"
 #include "core/jobs/pack.h"
 #include "core/jobs/queue.h"
 #include "core/jobs/remove.h"
@@ -110,6 +111,7 @@ private Q_SLOTS:
     void monitorSeesWhatCameBefore();
     void monitorTellsWritingFromListing();
     void mkdir();
+    void mkdirSeveral();
     void undoStack();
     void undoCopy();
     void undoCopyIntoExistingFolder();
@@ -117,6 +119,8 @@ private Q_SLOTS:
     void undoMoveAcrossFilesystems();
     void undoTrash();
     void restoreFromATrashFolder();
+    void linksToItems();
+    void packWithAPassword();
     void trashAsTheBackendShowsIt();
     void undoOverwrite();
     void overwriteWithoutTrash();
@@ -413,6 +417,54 @@ void JobsTest::monitorTellsWritingFromListing()
     QVERIFY(listed.wait(2000));
     QVERIFY(QFile::rename(tmp.path() + "/grow", tmp.path() + "/grown"));
     QVERIFY(listed.wait(2000));
+}
+
+void JobsTest::mkdirSeveral()
+{
+    // One folder a prompt, and a nested one only by hand (#238).
+    QStringList refused;
+    using Names = std::vector<QByteArray>;
+    QCOMPARE(core::folderNames(QStringLiteral(" src ; docs;;tests/unit/ ; \"a;b\" ; src")),
+             Names({"src", "docs", "tests/unit", "a;b"}));
+    QCOMPARE(core::folderNames(QStringLiteral("one")), Names({"one"}));
+    QCOMPARE(core::folderNames(QStringLiteral("say \"\"hi\"\"; \"x;\"\"y\"")), Names({"say \"hi\"", "x;\"y"}));
+    QCOMPARE(core::folderNames(QStringLiteral("//x//y/")), Names({"x/y"}));
+    QCOMPARE(core::folderNames(QStringLiteral(" ; ")), Names());
+    QCOMPARE(core::folderNames(QStringLiteral("ok; ../up; a/./b; ..; fine/too"), &refused), Names({"ok", "fine/too"}));
+    QCOMPARE(refused, QStringList({"../up", "a/./b", ".."}));
+    QCOMPARE(core::folderNames(QStringLiteral("zażółć; with space")), Names({QByteArray("zażółć"), "with space"}));
+
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/old/kept"));
+    write(tmp.path() + "/file", "a file");
+    core::MadeFolders result;
+    bool done = false;
+    const auto make = [&](const Names& names) {
+        done = false;
+        core::makeDirectories(loc(tmp.path()), names, [&](const core::MadeFolders& r) {
+            result = r;
+            done = true;
+        });
+        while (!done)
+            QTest::qWait(5);
+    };
+    make({"a", "b/c/d", "b/e", "old/new", "old/kept", "file/below", "a"});
+    for (const char* dir : {"a", "b/c/d", "b/e", "old/new"})
+        QVERIFY2(QFileInfo(tmp.path() + '/' + dir).isDir(), dir);
+    // The topmost new ones, each once: a parent that was there is not ours.
+    QStringList made;
+    for (const core::Location& l : result.made)
+        made << QString::fromUtf8(l.relativePathFrom(loc(tmp.path())));
+    QCOMPARE(made, QStringList({"a", "b", "old/new"}));
+    // There already at the end of a path, below a file, and asked twice.
+    QCOMPARE(result.errors.size(), 3);
+    QVERIFY(result.errors[0].startsWith(QStringLiteral("old/kept: ")));
+    QVERIFY(result.errors[1].startsWith(QStringLiteral("file/below: ")));
+    QVERIFY(result.errors[2].startsWith(QStringLiteral("a: ")));
+    QVERIFY(!QFileInfo::exists(tmp.path() + "/file/below"));
+
+    make({});
+    QVERIFY(result.made.empty() && result.errors.isEmpty());
 }
 
 void JobsTest::mkdir()
@@ -920,6 +972,139 @@ void JobsTest::restoreFromATrashFolder()
     QVERIFY(QFile::exists(files + "restore-me.txt"));
     takeBack(std::move(redo), 0, true);
     QCOMPARE(read(tmp.path() + "/was/here/restore-me.txt"), QByteArray("back"));
+}
+
+void JobsTest::linksToItems()
+{
+    // Symlinks could not be made (#230).
+    QTemporaryDir tmp;
+    makeTree(tmp.path() + "/src");
+    QVERIFY(QDir().mkpath(tmp.path() + "/dst"));
+    write(tmp.path() + "/dst/a.txt", "in the way");
+    core::LinkJob job({loc(tmp.path() + "/src/a.txt"), loc(tmp.path() + "/src/sub"),
+                       core::Location::fromUri(QStringLiteral("sftp://nowhere.invalid/remote.txt"))},
+                      loc(tmp.path() + "/dst"));
+    job.setConflictPolicy(core::ConflictAction::Rename);
+    runJob(job);
+    QCOMPARE(job.title(), QStringLiteral("Link"));
+    // Each under its item's name, pointing at its absolute path; the
+    // name that was taken got another.
+    QCOMPARE(read(tmp.path() + "/dst/a.txt"), QByteArray("in the way"));
+    QCOMPARE(QFileInfo(tmp.path() + "/dst/a (2).txt").symLinkTarget(), tmp.path() + "/src/a.txt");
+    QCOMPARE(read(tmp.path() + "/dst/a (2).txt"), QByteArray("aaa"));
+    QVERIFY(QFileInfo(tmp.path() + "/dst/sub").isSymLink());
+    QCOMPARE(read(tmp.path() + "/dst/sub/deep/c.txt"), QByteArray("c"));
+    // A remote item has no path to point at.
+    QCOMPARE(job.log().size(), 1u);
+    QVERIFY(job.log().front().message.contains(QStringLiteral("only local items")));
+
+    // Replacing: what was there goes to the trash, and undo brings it
+    // back after taking the link away. The items linked to stay.
+    core::LinkJob over({loc(tmp.path() + "/src/a.txt")}, loc(tmp.path() + "/dst"));
+    over.setConflictPolicy(core::ConflictAction::Overwrite);
+    runJob(over);
+    QVERIFY(over.log().empty());
+    QVERIFY(QFileInfo(tmp.path() + "/dst/a.txt").isSymLink());
+    takeBack(entryOf(over));
+    QVERIFY(!QFileInfo(tmp.path() + "/dst/a.txt").isSymLink());
+    QCOMPARE(read(tmp.path() + "/dst/a.txt"), QByteArray("in the way"));
+    takeBack(entryOf(job));
+    QVERIFY(!QFileInfo::exists(tmp.path() + "/dst/sub") && !QFileInfo(tmp.path() + "/dst/sub").isSymLink());
+    QVERIFY(!QFileInfo(tmp.path() + "/dst/a (2).txt").isSymLink());
+    QCOMPARE(read(tmp.path() + "/src/sub/deep/c.txt"), QByteArray("c"));
+    QCOMPARE(read(tmp.path() + "/src/a.txt"), QByteArray("aaa"));
+}
+
+void JobsTest::packWithAPassword()
+{
+    // An archive with a password could be opened but not made (#236).
+    if (QStandardPaths::findExecutable(QStringLiteral("7z")).isEmpty()
+        || QStandardPaths::findExecutable(QStringLiteral("bsdtar")).isEmpty())
+        QSKIP("needs bsdtar and 7z");
+    QTemporaryDir tmp;
+    const QString root = tmp.path() + "/in";
+    makeTree(root);
+    // Names a tool could take for something else.
+    for (const char* odd : {"-dash", "@at", "star*.txt", " lead", "trail ", "\"quoted\""})
+        write(root + '/' + odd, odd);
+    write(root + "/starX.txt", "not asked for");
+    const std::vector<QByteArray> names = {"a.txt", "sub", "-dash", "@at", "star*.txt", " lead", "trail ", "\"quoted\""};
+
+    // A stand-in in front of 7z writes down what it is called with.
+    const QByteArray oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+    QVERIFY(QDir().mkpath(tmp.path() + "/bin"));
+    write(tmp.path() + "/bin/7z", QStringLiteral("#!/bin/sh\necho \"$@\" >> '%1/calls'\nexec '%2' \"$@\"\n")
+                                      .arg(tmp.path(), QStandardPaths::findExecutable(QStringLiteral("7z"))).toUtf8());
+    QVERIFY(QFile::setPermissions(tmp.path() + "/bin/7z", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    qputenv("PATH", QFile::encodeName(tmp.path() + "/bin:") + oldPath);
+
+    for (const char* ext : {"zip", "7z"}) {
+        const QString path = tmp.path() + "/out." + ext;
+        core::PackJob job(loc(root), names, loc(path), ext == QByteArray("zip") ? QByteArray("zip:compression-level=9") : QByteArray());
+        job.setPassword("open sesame");
+        QList<core::JobProgress> seen;
+        connect(&job, &core::Job::progress, &job, [&](const core::JobProgress& p) { seen << p; });
+        runJob(job);
+        QVERIFY2(job.log().empty(), qPrintable(job.log().empty() ? QString() : job.log().front().message));
+        QVERIFY2(QFile::exists(path), ext);
+        // Counted to the end, the files by their sizes.
+        QCOMPARE(seen.last().itemsDone, seen.last().itemsTotal);
+        QCOMPARE(seen.last().bytesDone, seen.last().bytesTotal);
+        QVERIFY(seen.last().bytesTotal > 0);
+
+        // Closed without the password: nothing comes out of it.
+        const QString out = tmp.path() + "/out-" + ext;
+        QVERIFY(QDir().mkpath(out));
+        {
+            core::ExtractJob locked(loc(path), {}, loc(out), 0);
+            int asked = 0;
+            connect(&locked, &core::Job::passwordNeeded, &locked, [&] {
+                ++asked;
+                locked.abort();
+            });
+            runJob(locked);
+            QCOMPARE(asked, 1);
+            QVERIFY(!QFile::exists(out + "/a.txt"));
+        }
+        // And open with it: every name as it was, nothing more.
+        core::ExtractJob open(loc(path), {}, loc(out), 0);
+        open.setPassword("open sesame");
+        runJob(open);
+        QVERIFY2(open.log().empty(), qPrintable(open.log().empty() ? QString() : open.log().front().message));
+        QCOMPARE(read(out + "/a.txt"), QByteArray("aaa"));
+        QCOMPARE(read(out + "/sub/deep/c.txt"), QByteArray("c"));
+        for (const char* odd : {"-dash", "@at", "star*.txt", " lead", "trail ", "\"quoted\""})
+            QCOMPARE(read(out + '/' + odd), QByteArray(odd));
+        QVERIFY(!QFile::exists(out + "/starX.txt"));
+        QCOMPARE(QDir(out).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size(), 8);
+
+        // Undo takes the archive back.
+        takeBack(entryOf(job));
+        QVERIFY(!QFile::exists(path));
+    }
+    // The names are hidden in a 7z, and the password was never an argument.
+    const QByteArray calls = read(tmp.path() + "/calls");
+    QVERIFY(calls.contains("-mhe=on") && calls.contains("-mem=AES256") && calls.contains("-mx=9"));
+    QVERIFY(!calls.contains("sesame"));
+
+    // A tar cannot have one: said, and nothing is made.
+    core::PackJob tar(loc(root), {"a.txt"}, loc(tmp.path() + "/out.tar.gz"), {});
+    tar.setPassword("x");
+    runJob(tar);
+    QCOMPARE(tar.log().size(), 1u);
+    QVERIFY(tar.log().front().message.contains(QStringLiteral("only a zip or a 7z")));
+    QVERIFY(!QFile::exists(tmp.path() + "/out.tar.gz"));
+    QVERIFY(core::PackJob::takesPassword("x.ZIP") && core::PackJob::takesPassword(".7z"));
+    QVERIFY(!core::PackJob::takesPassword(".tar.xz"));
+
+    // What 7z could not read fails the pack and leaves no archive.
+    core::PackJob gone(loc(root), {"a.txt", "gone.txt"}, loc(tmp.path() + "/gone.zip"), {});
+    gone.setPassword("x");
+    runJob(gone);
+    QCOMPARE(gone.log().size(), 1u);
+    QVERIFY2(gone.log().front().message.contains(QStringLiteral("gone.txt")), qPrintable(gone.log().front().message));
+    QVERIFY(!QFile::exists(tmp.path() + "/gone.zip"));
 }
 
 void JobsTest::trashAsTheBackendShowsIt()

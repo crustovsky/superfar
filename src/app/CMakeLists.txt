@@ -39,6 +39,9 @@ qt_add_library(superfar_app STATIC
   jobs/panel.cpp
   jobs/strip.cpp
   pane/pane.cpp
+  pane/expander.cpp
+  pane/listmodel_nest.cpp
+  pane/tab_expand.cpp
   pane/tabbar.cpp
   pane/tab.cpp
   pane/tab_archive.cpp
