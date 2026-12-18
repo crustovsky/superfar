@@ -318,10 +318,9 @@ void Pane::onCurrentTab(int index)
     Q_EMIT sessionChanged();
 }
 
-void Pane::openSync(const core::Location& other)
+void Pane::openSync(const core::Location& left, const core::Location& right)
 {
-    Tab* tab = activeTab();
-    if (!tab || !other.isValid())
+    if (!left.isValid() || !right.isValid())
         return;
     if (!sync_) {
         sync_ = new SyncPanel(this);
@@ -329,7 +328,7 @@ void Pane::openSync(const core::Location& other)
         connect(sync_, &SyncPanel::message, this, &Pane::showMessage);
         connect(sync_, &SyncPanel::runJobs, this, &Pane::runJobs);
     }
-    sync_->show(tab->location(), other);
+    sync_->show(left, right);
     setOverlay(sync_);
     sync_->setFocus();
 }

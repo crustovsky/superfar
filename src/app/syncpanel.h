@@ -23,6 +23,8 @@ public:
     explicit SyncPanel(QWidget* parent = nullptr);
 
     void show(const core::Location& left, const core::Location& right);
+    const core::Location& left() const { return left_; }
+    const core::Location& right() const { return right_; }
 
 Q_SIGNALS:
     void closed();

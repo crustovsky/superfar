@@ -61,7 +61,7 @@ public:
     // borrowed by the other pane. Null clears it.
     void setOverlay(QWidget* widget);
     // Shift+F5: compare the active tab's folder with another.
-    void openSync(const core::Location& other);
+    void openSync(const core::Location& left, const core::Location& right);
     // Alt+F5: pack the marked items into an archive here or in other.
     void openPack(const core::Location& other);
     bool hasOverlay() const { return overlay_ != nullptr; }

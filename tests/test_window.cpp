@@ -3,6 +3,7 @@
 // unnoticed before: the tree's keys and drops reaching the window, the
 // tab strip's and the tree's right-click menus, the column list driven
 // from the keyboard, the function bar's layers.
+#include "syncpanel.h"
 #include "attributesedit.h"
 #include "config.h"
 #include "funcbar.h"
@@ -140,6 +141,7 @@ private Q_SLOTS:
     void extractAsksLikeACopy();
     void extractWholeArchives();
     void abortAtAQuestion();
+    void syncPanel();
     void archivePasswords();
     void previewZoom();
     void audioPlaysOnTheKeyOnly();
@@ -1045,6 +1047,21 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::syncPanel()
+{
+    // Left is the left pane from either side (#141).
+    for (int round = 0; round < 2; ++round) {
+        window_->execute(Command::Sync);
+        auto* panel = window_->findChild<SyncPanel*>();
+        QVERIFY(panel && panel->isVisible());
+        QCOMPARE(panel->left().displayPath(), a_);
+        QCOMPARE(panel->right().displayPath(), b_);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible());
+        window_->execute(Command::SwitchPane);
+    }
 }
 
 void WindowTest::abortAtAQuestion()

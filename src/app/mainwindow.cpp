@@ -488,7 +488,8 @@ void MainWindow::execute(keymap::Command command)
         places_->toggleBookmark(active_->activeTab()->location());
         return;
     case Command::Sync:
-        active_->openSync(otherPane()->activeTab()->location());
+        // Left is the left pane, whichever of the two the panel covers.
+        active_->openSync(left_->activeTab()->location(), right_->activeTab()->location());
         return;
     case Command::Pack:
         active_->openPack(otherPane()->activeTab()->location());
