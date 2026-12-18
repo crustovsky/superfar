@@ -5,13 +5,31 @@
 #include "core/unixattrs.h"
 
 #include <QString>
+#include <QStringList>
 #include <functional>
+#include <vector>
 
 namespace core {
 
 // Creates the directory; done() runs on the main thread with an empty
 // message on success.
 void makeDirectory(const Location& dir, std::function<void(const QString& error)> done);
+
+// What a New folder line names: several folders apart by ';', each a
+// name or a path below the folder ("a; b/c; \"x;y\""). Double quotes
+// keep a ';' in a name, and two of them are one in it. Spaces round a name and slashes at its ends go;
+// "." and ".." are no names and end up in refused.
+std::vector<QByteArray> folderNames(const QString& line, QStringList* refused = nullptr);
+
+struct MadeFolders {
+    std::vector<Location> made;  // the topmost new ones: what an undo takes back
+    QStringList errors;          // "name: reason" for each that could not be
+};
+// Makes each path below dir with the folders on its way; one that is
+// there already is used on the way and an error at the end of a path.
+// done() runs on the main thread when all are through.
+void makeDirectories(const Location& dir, const std::vector<QByteArray>& paths,
+                     std::function<void(const MadeFolders&)> done);
 
 // Creates an empty file; fails if it exists.
 void createFile(const Location& file, std::function<void(const QString& error)> done);

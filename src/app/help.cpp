@@ -23,7 +23,7 @@ QString describe(keymap::Command c)
     case Command::Edit: return QStringLiteral("edit in $VISUAL or $EDITOR in a terminal");
     case Command::Copy: return QStringLiteral("copy the marked items (or the cursor) to the other pane; inside an archive: extract them. While another job runs, the prompt asks: Queue (Enter) puts the new one behind it, Run now (Shift+Enter) beside it");
     case Command::Move: return QStringLiteral("move the marked items (or the cursor) to the other pane");
-    case Command::Mkdir: return QStringLiteral("new folder");
+    case Command::Mkdir: return QStringLiteral("new folder; several apart by ; and a path makes the folders on its way (a; b; c/d)");
     case Command::Trash: return QStringLiteral("move to trash; on a mount in the tree: unmount");
     case Command::Menu: return QStringLiteral("show the menu bar; Esc or a choice hides it again");
     case Command::Quit: return QStringLiteral("quit, keeping the session");

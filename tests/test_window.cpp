@@ -173,6 +173,7 @@ private Q_SLOTS:
     void linkIntoTheOtherPane();
     void panesSwapAndFollow();
     void tabsMoveAlongTheStrip();
+    void newFoldersSeveralAndNested();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -2012,6 +2013,41 @@ void WindowTest::tabsMoveAlongTheStrip()
     QCOMPARE(saved[0].uri, loc(b_).uri());
     QVERIFY(saved[0].locked);
     QCOMPARE(saved[2].uri, loc(a_).uri());
+}
+
+void WindowTest::newFoldersSeveralAndNested()
+{
+    // F7 with several names and a path (#238).
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("one.txt")));
+    window_->execute(Command::Mkdir);
+    QTRY_VERIFY(promptEdit());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("a; b; c/d")));
+    QTest::keyClicks(promptEdit(), QStringLiteral("y2026/m12/photos; docs; sub; ../out"));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFileInfo(a_ + "/y2026/m12/photos").isDir());
+    QTRY_VERIFY(QFileInfo(a_ + "/docs").isDir());
+    // The cursor on the first, the list and the tree with the new ones.
+    QTRY_COMPARE(tab->currentName(), QByteArray("y2026"));
+    QVERIFY(tab->entryNames().contains(QStringLiteral("docs")));
+    // What was there and what points outside are said; nothing left the folder.
+    QTRY_VERIFY(shows(left(), QStringLiteral("sub: ")));
+    QVERIFY(shows(left(), QStringLiteral("../out: not a name below this folder")));
+    QVERIFY(!QFileInfo::exists(QFileInfo(a_).path() + "/out"));
+
+    // One undo for all of it, and only for what was made.
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(!QFileInfo::exists(a_ + "/y2026"));
+    QTRY_VERIFY(!QFileInfo::exists(a_ + "/docs"));
+    QVERIFY(QFileInfo(a_ + "/sub").isDir());
+
+    // One plain name goes the old way.
+    window_->execute(Command::Mkdir);
+    QTRY_VERIFY(promptEdit());
+    QTest::keyClicks(promptEdit(), QStringLiteral("plain"));
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(QFileInfo(a_ + "/plain").isDir());
+    QTRY_COMPARE(tab->currentName(), QByteArray("plain"));
 }
 
 void WindowTest::revealFromALockedTab()

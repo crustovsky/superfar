@@ -111,6 +111,7 @@ private Q_SLOTS:
     void monitorSeesWhatCameBefore();
     void monitorTellsWritingFromListing();
     void mkdir();
+    void mkdirSeveral();
     void undoStack();
     void undoCopy();
     void undoCopyIntoExistingFolder();
@@ -416,6 +417,54 @@ void JobsTest::monitorTellsWritingFromListing()
     QVERIFY(listed.wait(2000));
     QVERIFY(QFile::rename(tmp.path() + "/grow", tmp.path() + "/grown"));
     QVERIFY(listed.wait(2000));
+}
+
+void JobsTest::mkdirSeveral()
+{
+    // One folder a prompt, and a nested one only by hand (#238).
+    QStringList refused;
+    using Names = std::vector<QByteArray>;
+    QCOMPARE(core::folderNames(QStringLiteral(" src ; docs;;tests/unit/ ; \"a;b\" ; src")),
+             Names({"src", "docs", "tests/unit", "a;b"}));
+    QCOMPARE(core::folderNames(QStringLiteral("one")), Names({"one"}));
+    QCOMPARE(core::folderNames(QStringLiteral("say \"\"hi\"\"; \"x;\"\"y\"")), Names({"say \"hi\"", "x;\"y"}));
+    QCOMPARE(core::folderNames(QStringLiteral("//x//y/")), Names({"x/y"}));
+    QCOMPARE(core::folderNames(QStringLiteral(" ; ")), Names());
+    QCOMPARE(core::folderNames(QStringLiteral("ok; ../up; a/./b; ..; fine/too"), &refused), Names({"ok", "fine/too"}));
+    QCOMPARE(refused, QStringList({"../up", "a/./b", ".."}));
+    QCOMPARE(core::folderNames(QStringLiteral("zażółć; with space")), Names({QByteArray("zażółć"), "with space"}));
+
+    QTemporaryDir tmp;
+    QVERIFY(QDir().mkpath(tmp.path() + "/old/kept"));
+    write(tmp.path() + "/file", "a file");
+    core::MadeFolders result;
+    bool done = false;
+    const auto make = [&](const Names& names) {
+        done = false;
+        core::makeDirectories(loc(tmp.path()), names, [&](const core::MadeFolders& r) {
+            result = r;
+            done = true;
+        });
+        while (!done)
+            QTest::qWait(5);
+    };
+    make({"a", "b/c/d", "b/e", "old/new", "old/kept", "file/below", "a"});
+    for (const char* dir : {"a", "b/c/d", "b/e", "old/new"})
+        QVERIFY2(QFileInfo(tmp.path() + '/' + dir).isDir(), dir);
+    // The topmost new ones, each once: a parent that was there is not ours.
+    QStringList made;
+    for (const core::Location& l : result.made)
+        made << QString::fromUtf8(l.relativePathFrom(loc(tmp.path())));
+    QCOMPARE(made, QStringList({"a", "b", "old/new"}));
+    // There already at the end of a path, below a file, and asked twice.
+    QCOMPARE(result.errors.size(), 3);
+    QVERIFY(result.errors[0].startsWith(QStringLiteral("old/kept: ")));
+    QVERIFY(result.errors[1].startsWith(QStringLiteral("file/below: ")));
+    QVERIFY(result.errors[2].startsWith(QStringLiteral("a: ")));
+    QVERIFY(!QFileInfo::exists(tmp.path() + "/file/below"));
+
+    make({});
+    QVERIFY(result.made.empty() && result.errors.isEmpty());
 }
 
 void JobsTest::mkdir()

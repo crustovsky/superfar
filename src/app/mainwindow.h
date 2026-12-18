@@ -59,6 +59,8 @@ private:
     void startLink();        // Shift+F7: links to the marked items, in the other pane
     void extractArchives();  // Shift+F6: whole archives, one job each
     void promptMkdir();
+    void createFolders(const core::Location& dir, const std::vector<QByteArray>& names, const QStringList& refused,
+                       const QPointer<Tab>& tab);  // several, or nested
     void promptFind();  // Alt+F7: what to look for below the tab's folder
     void confirmRemove(bool permanent);
     void restoreFromTrash();   // the marked items of the trash, back where they were

@@ -2,6 +2,8 @@
 
 #include "core/gobject.h"
 
+#include <QFile>
+
 namespace core {
 
 Location uniqueSibling(const Location& file)
@@ -136,6 +138,116 @@ void setOwner(const Location& file, const OwnerChange& owner, std::function<void
     g_file_set_attributes_async(file.gfile(), change.get(),
                                 followLinks ? G_FILE_QUERY_INFO_NONE : G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
                                 G_PRIORITY_DEFAULT, nullptr, &ModeRequest::onDone, req);
+}
+
+std::vector<QByteArray> folderNames(const QString& line, QStringList* refused)
+{
+    std::vector<QByteArray> out;
+    QString current;
+    bool quoted = false;
+    const auto flush = [&] {
+        const QString name = current.trimmed();
+        current.clear();
+        QStringList parts = name.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        if (parts.isEmpty())
+            return;
+        if (parts.contains(QStringLiteral(".")) || parts.contains(QStringLiteral(".."))) {
+            if (refused)
+                refused->append(name);
+            return;
+        }
+        const QByteArray path = QFile::encodeName(parts.join(QLatin1Char('/')));
+        if (std::find(out.begin(), out.end(), path) == out.end())
+            out.push_back(path);
+    };
+    for (qsizetype i = 0; i < line.size(); ++i) {
+        const QChar ch = line.at(i);
+        if (ch == QLatin1Char('"') && i + 1 < line.size() && line.at(i + 1) == QLatin1Char('"'))
+            current += line.at(++i);  // two are one, in the name
+        else if (ch == QLatin1Char('"'))
+            quoted = !quoted;
+        else if (ch == QLatin1Char(';') && !quoted)
+            flush();
+        else
+            current += ch;
+    }
+    flush();
+    return out;
+}
+
+namespace {
+
+// One folder after another, parents first: each path is its steps from
+// the top, and a step that fails drops the rest of its path.
+struct ManyRequest {
+    struct Step {
+        Location dir;
+        size_t path;
+        bool last;
+    };
+    std::vector<Step> steps;
+    std::vector<QByteArray> paths;
+    std::vector<QByteArray> created;  // uris, to tell a new parent from an old one
+    MadeFolders result;
+    std::function<void(const MadeFolders&)> done;
+    size_t at = 0;
+
+    void next()
+    {
+        if (at == steps.size()) {
+            done(result);
+            delete this;
+            return;
+        }
+        g_file_make_directory_async(steps[at].dir.gfile(), G_PRIORITY_DEFAULT, nullptr, &ManyRequest::onDone, this);
+    }
+
+    static void onDone(GObject* source, GAsyncResult* res, gpointer data)
+    {
+        auto* self = static_cast<ManyRequest*>(data);
+        const Step step = self->steps[self->at];
+        GError* error = nullptr;
+        const bool ok = g_file_make_directory_finish(G_FILE(source), res, &error);
+        GErrorPtr err(error);
+        const auto has = [&](const Location& l) {
+            return std::find(self->created.begin(), self->created.end(), l.uri().toUtf8()) != self->created.end();
+        };
+        if (ok) {
+            if (!has(step.dir.parent()))
+                self->result.made.push_back(step.dir);
+            self->created.push_back(step.dir.uri().toUtf8());
+            ++self->at;
+        } else if (!step.last && g_error_matches(err.get(), G_IO_ERROR, G_IO_ERROR_EXISTS)) {
+            ++self->at;  // on the way and there already
+        } else {
+            self->result.errors << QStringLiteral("%1: %2").arg(QFile::decodeName(self->paths[step.path]),
+                                                                QString::fromUtf8(err->message));
+            while (self->at < self->steps.size() && self->steps[self->at].path == step.path)
+                ++self->at;
+        }
+        self->next();
+    }
+};
+
+} // namespace
+
+void makeDirectories(const Location& dir, const std::vector<QByteArray>& paths, std::function<void(const MadeFolders&)> done)
+{
+    auto* req = new ManyRequest;
+    req->paths = paths;
+    req->done = std::move(done);
+    if (dir.isValid())
+        for (size_t i = 0; i < paths.size(); ++i) {
+            const QList<QByteArray> parts = paths[i].split('/');
+            Location at = dir;
+            for (qsizetype k = 0; k < parts.size(); ++k) {
+                at = at.child(parts[k]);
+                req->steps.push_back({at, i, k == parts.size() - 1});
+            }
+        }
+    else
+        req->result.errors << QStringLiteral("invalid location");
+    req->next();
 }
 
 void createFile(const Location& file, std::function<void(const QString& error)> done)

@@ -90,7 +90,7 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   cycles, Ctrl+Shift+F9 / F10 or a drag move it, Ctrl+F10 (Ctrl+Shift+L) locks it ([name])
 - F1 help (Shift+F1 about), F2 rename inline (Tab: the row's mode and
   owner cells, when shown), F3 view (/ finds, n next, : line, w wraps; a folder:
-  compute size), F4 edit, F5 copy, F6 move, F7 mkdir, F8 trash, F9 menu, F10 quit
+  compute size), F4 edit, F5 copy, F6 move, F7 mkdir (a; b/c), F8 trash, F9 menu, F10 quit
 - Shift+F2 multi-rename panel for the marked items (wildcard, regex,
   find and replace, {n} numbering, case, presets)
 - Shift+F5 folder sync panel: compares the active tab with the other
