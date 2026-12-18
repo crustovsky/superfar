@@ -498,16 +498,9 @@ void MainWindow::execute(keymap::Command command)
     case Command::GoTo:
         goTo();
         return;
-    case Command::Find: {
-        Tab* tab = active_->activeTab();
-        const core::Location root = tab->location();
-        PromptBar* bar = strip_->prompt(tr("Find in %1").arg(root.displayName()), tr("Find"), QString());
-        connect(bar, &PromptBar::accepted, this, [this, root](const QString& text) {
-            if (!text.trimmed().isEmpty())
-                active_->newSearchTab(root, text.trimmed());
-        });
+    case Command::Find:
+        promptFind();
         return;
-    }
     case Command::Bookmark:
         places_->toggleBookmark(active_->activeTab()->location());
         return;

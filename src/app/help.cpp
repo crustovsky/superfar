@@ -29,7 +29,7 @@ QString describe(keymap::Command c)
     case Command::Quit: return QStringLiteral("quit, keeping the session");
     case Command::NewFile: return QStringLiteral("new empty file");
     case Command::DeletePermanent: return QStringLiteral("delete permanently");
-    case Command::Find: return QStringLiteral("find in this folder and below by name; results open in a tab");
+    case Command::Find: return QStringLiteral("find in this folder and below; results open in a tab. A name, and terms that all have to hold: size>10M, size<4k, newer:7d, older:1y, newer:2026-12-01, text:word, text:\"two words\"");
     case Command::HideLeft: return QStringLiteral("hide or show the left pane");
     case Command::HideRight: return QStringLiteral("hide or show the right pane");
     case Command::SwitchPane: return QStringLiteral("switch panes");

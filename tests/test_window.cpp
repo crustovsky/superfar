@@ -169,6 +169,7 @@ private Q_SLOTS:
     void backAndForwardKeys();
     void restoreAndEmptyTheTrash();
     void pathAndNameAsText();
+    void findTakesTerms();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -1778,6 +1779,28 @@ void WindowTest::pathAndNameAsText()
     window_->execute(Command::CopyName);
     QCOMPARE(clip->text(), QStringLiteral("one.txt\ntwo.txt"));
     QCOMPARE(tab->markedCount(), 2);  // nothing was done to them
+}
+
+void WindowTest::findTakesTerms()
+{
+    // Find by content from the window (#228); a term that cannot be read
+    // is said and no tab opens.
+    write(a_ + "/sub/holds.txt", "the Word is in here");
+    const int tabs = left()->tabCount();
+    window_->execute(Command::Find);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("text:word")));
+    Q_EMIT window_->findChild<PromptBar*>()->accepted(QStringLiteral("size>big"));
+    QCOMPARE(left()->tabCount(), tabs);
+    QVERIFY(shows(left(), QStringLiteral("Find cannot read size>big")));
+
+    window_->execute(Command::Find);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    Q_EMIT window_->findChild<PromptBar*>()->accepted(QStringLiteral("text:word"));
+    QCOMPARE(left()->tabCount(), tabs + 1);
+    Tab* found = left()->activeTab();
+    QTRY_COMPARE(found->entryNames(), QStringList({"sub/holds.txt"}));
+    QTRY_VERIFY(shows(left(), QStringLiteral("1 match for text:word")));
 }
 
 void WindowTest::revealFromALockedTab()

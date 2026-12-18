@@ -105,9 +105,9 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   shows the direct count otherwise); Ctrl+F6 thumbnails (tumbler over D-Bus,
   taller rows); Ctrl+F7 (Ctrl+H) hidden files; Ctrl+F8 the column list;
   Ctrl+F9 syntax colours (bat); a header click sorts, a drag moves it
-- Shift+F4 new file, Shift+F8 delete permanently (confirm in window), Alt+F7
-  find in tree (fuzzy, results in a tab); Ctrl+Z (Shift+F9) undoes the last file
-  operation, Ctrl+Shift+Z redoes; in the trash Ctrl+Shift+F7 restores, F8 empties it
+- Shift+F4 new file, Shift+F8 delete permanently (confirm in window), Alt+F7 find
+  in tree (fuzzy name; size>1M, newer:7d, text:word; results in a tab); Ctrl+Z
+  (Shift+F9) undoes, Ctrl+Shift+Z redoes; in the trash Ctrl+Shift+F7 restores, F8 empties
 - Insert or Shift+Down selects and moves down, Shift+Up selects and moves
   up; Space selects when the filter is empty; Alt+F9 (Ctrl+=) / Alt+F10
   (Ctrl+-) select and deselect by glob; Ctrl+A all; Alt+F8 (*) inverts;

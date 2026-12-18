@@ -96,7 +96,7 @@ thumbnail; nothing else changes.
 | **Preview** | Follows the cursor in the other pane or a third slot: images (Ctrl+0 for 100%, kept from image to image to compare a burst), text, PDF pages, video with its sound (Ctrl+M mutes), audio (length, format and tags; it plays on Ctrl+P, never by itself), an archive's summary and tree, a folder's totals. | Ctrl+F4, Ctrl+0, Ctrl+P |
 | **Viewer** | Any file of any size, read in windows; hex for binaries. It finds text (reading on through the file until it does), goes to a line or, in a hex dump, an offset, and wraps long lines. Source and config files up to 1 MiB in syntax colours when `bat` is installed, in the theme bat is set to for dark or light. | F3, Ctrl+F9; inside: `/` `n` `N` `:` `w` |
 | **Thumbnails** | From tumbler over D-Bus, in taller rows, per tab. | Ctrl+F6 |
-| **Find and go** | Find in tree with the results in a tab, folder history ranked by frecency, a path or a remote URI typed in. | Alt+F7, Alt+F1, Ctrl+L |
+| **Find and go** | Find in tree with the results in a tab, by name and by terms beside it (`size>10M`, `newer:7d`, `older:2026-12-01`, `text:word`), folder history ranked by frecency, a path or a remote URI typed in. | Alt+F7, Alt+F1, Ctrl+L |
 | **Remote and removable** | sftp, smb and the rest through GVfs. Mounting asks for credentials inside the window; F8 on a mount unmounts or ejects it. | Ctrl+L, the tree |
 
 ### How it behaves

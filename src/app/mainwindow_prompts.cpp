@@ -14,6 +14,24 @@
 #include <QDateTime>
 #include <QFile>
 
+void MainWindow::promptFind()
+{
+    Tab* tab = active_->activeTab();
+    const core::Location root = tab->location();
+    PromptBar* bar = strip_->prompt(tr("Find in %1 (a name; size>1M, newer:7d, text:word)").arg(root.displayName()),
+                                    tr("Find"), QString());
+    connect(bar, &PromptBar::accepted, this, [this, root](const QString& text) {
+        if (text.trimmed().isEmpty())
+            return;
+        // A term that cannot be read: said, and nothing is searched.
+        const QString error = core::FindQuery::parse(text, 0).error;
+        if (error.isEmpty())
+            active_->newSearchTab(root, text.trimmed());
+        else
+            active_->showMessage(error);
+    });
+}
+
 void MainWindow::promptMkdir()
 {
     Tab* tab = active_->activeTab();

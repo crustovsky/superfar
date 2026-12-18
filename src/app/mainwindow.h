@@ -56,6 +56,7 @@ private:
     void startTransfer(bool move);
     void extractArchives();  // Shift+F6: whole archives, one job each
     void promptMkdir();
+    void promptFind();  // Alt+F7: what to look for below the tab's folder
     void confirmRemove(bool permanent);
     void restoreFromTrash();   // the marked items of the trash, back where they were
     void confirmEmptyTrash();
