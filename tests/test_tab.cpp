@@ -84,6 +84,7 @@ private Q_SLOTS:
     void cursorRowSpansTheList();
     void columnsHideAndMove();
     void nameKeepsAFloor();
+    void cutNamesSitOnTheirLine();
     void attributeCells();
     void tabWalksTheRow();
     void ownerCompletion();
@@ -907,6 +908,40 @@ void TabTest::attributesEditor()
     editor.finish();
     QVERIFY(boxes[9]->isHidden());
     QCOMPARE(boxes[2]->isTristate(), false);
+}
+
+void TabTest::cutNamesSitOnTheirLine()
+{
+    // A name too long for its cell was laid out whole by the style: where
+    // the part cut off held characters from another font (the fullwidth
+    // forms yt-dlp writes), the line was taller and what showed of the
+    // name sat higher than the rest of its row (#218). Two names alike
+    // in all that shows are drawn alike.
+    const QString head = QString(70, QLatin1Char('n')) + QLatin1Char(' ');
+    const QString tail = QStringLiteral(" to the end.txt");
+    const QString plain = head + QStringLiteral("plain") + tail;
+    const QString wide = head + QString::fromUtf8("ｂ｜ｃ：？") + tail;
+    write(root_ + '/' + plain, "x");
+    write(root_ + '/' + wide, "x");
+    Tab tab(services_);
+    tab.show();
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    ListView* view = tab.view();
+    view->applyColumns(columns::Layout::from({}, {}), {});
+    tab.resize(600, 300);
+    QTRY_VERIFY(view->header()->sectionSize(ListModel::NameColumn) < view->fontMetrics().horizontalAdvance(head));
+    auto cell = [&](const QString& name) {
+        for (int row = 0; row < view->model()->rowCount(); ++row) {
+            const QModelIndex index = view->model()->index(row, ListModel::NameColumn);
+            if (index.data(Qt::DisplayRole).toString() == name)
+                return view->viewport()->grab(view->visualRect(index)).toImage();
+        }
+        return QImage();
+    };
+    QVERIFY(view->currentIndex().data(Qt::DisplayRole).toString() == QStringLiteral("sub"));  // neither is the cursor row
+    const QImage a = cell(plain);
+    QVERIFY(!a.isNull());
+    QCOMPARE(cell(wide), a);
 }
 
 void TabTest::nameKeepsAFloor()

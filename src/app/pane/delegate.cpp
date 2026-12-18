@@ -109,5 +109,14 @@ void RowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
 
     const QWidget* widget = opt.widget;
     QStyle* style = widget ? widget->style() : QApplication::style();
+    if (index.column() == ListModel::NameColumn) {
+        // The style lays out the whole name and centres the line that
+        // makes, then draws what fits: a character from a taller font in
+        // the part cut off lifted the part that shows. Cut here, so only
+        // what is drawn is laid out.
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &opt, widget) + 1;
+        const int room = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget).width() - 2 * margin;
+        opt.text = QFontMetrics(opt.font).elidedText(opt.text, opt.textElideMode, room);
+    }
     style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
 }
