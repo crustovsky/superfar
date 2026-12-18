@@ -5,6 +5,7 @@
 #include "elidedlabel.h"
 #include "jobs/format.h"
 
+#include <QPointer>
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QLabel>
@@ -73,9 +74,10 @@ void PropertiesPanel::show(const std::vector<core::Location>& items)
                                       : counted(static_cast<qint64>(items.size()), tr("item"), tr("items")));
     info_->setText(tr("Reading"));
     for (const core::Location& item : items) {
-        core::queryDetails(item, [this, gen = generation_](const core::Details& d) {
-            if (gen == generation_)
-                onDetails(d);
+        // The answer may come after the panel has gone.
+        core::queryDetails(item, [self = QPointer<PropertiesPanel>(this), gen = generation_](const core::Details& d) {
+            if (self && gen == self->generation_)
+                self->onDetails(d);
         });
     }
 }

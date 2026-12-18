@@ -159,6 +159,7 @@ private Q_SLOTS:
     void promptFromTheMenuKeepsTheKeys();
     void treeNodeGoesWhileListed();
     void treeRowsGoUnderTheCursor();
+    void answersAfterTheirAskerIsGone();
     void focusComesBackToTheList();
     void archivePasswords();
     void previewZoom();
@@ -1065,6 +1066,33 @@ void WindowTest::extractWholeArchives()
     QTRY_VERIFY(!QFile::exists(b_ + "/two.txt"));
     settle();
     QVERIFY(QFile::exists(b_ + "/one.txt"));
+}
+
+void WindowTest::answersAfterTheirAskerIsGone()
+{
+    // Callbacks that held a raw pointer to a tab, a preview or a panel
+    // (#158). What the old code did here is for the sanitizer to see.
+    Tab* first = left()->activeTab();
+    window_->execute(Command::NewTab);
+    QTRY_VERIFY(left()->activeTab() != first);
+    QPointer<Tab> second = left()->activeTab();
+    window_->execute(Command::EditPath);
+    QTRY_VERIFY(promptEdit());
+    window_->execute(Command::CloseTab);  // as the mouse can, with the prompt still open
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QTRY_VERIFY(!second);
+    promptEdit()->setText(b_);
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_VERIFY(!promptEdit());
+    QCOMPARE(first->location(), loc(a_));  // it was for the tab that is gone
+
+    // The details of a file are asked for and cannot be called off: the
+    // preview and the properties panel go before the answer comes.
+    first->view()->setCurrentIndex(first->view()->model()->index(static_cast<int>(first->entryNames().indexOf("one.txt")), 0));
+    window_->execute(Command::Preview);
+    window_->execute(Command::Properties);
+    window_.reset();
+    QTest::qWait(200);
 }
 
 void WindowTest::treeRowsGoUnderTheCursor()

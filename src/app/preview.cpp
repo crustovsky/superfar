@@ -13,6 +13,7 @@
 #include "services.h"
 #include "videoplay.h"
 
+#include <QPointer>
 #include <QDateTime>
 #include <QFontDatabase>
 #include <QImage>
@@ -187,9 +188,11 @@ void Preview::show(const core::Location& item)
     clear();
     item_ = item;
     title_->setText(item.displayName());
-    core::queryDetails(item, [this, gen = generation_](const core::Details& d) {
-        if (gen == generation_)
-            onDetails(d);
+    // The query cannot be called off, and a slow one (a network share,
+    // a disk spinning up) may answer after the preview is gone.
+    core::queryDetails(item, [self = QPointer<Preview>(this), gen = generation_](const core::Details& d) {
+        if (self && gen == self->generation_)
+            self->onDetails(d);
     });
 }
 

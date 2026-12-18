@@ -251,8 +251,9 @@ void MainWindow::promptPath()
 {
     Tab* tab = active_->activeTab();
     PromptBar* bar = strip_->prompt(tr("Go to"), tr("Go"), tab->location().displayPath());
-    connect(bar, &PromptBar::accepted, this, [tab](const QString& text) {
-        QPointer<Tab> guard(tab);
+    // Guarded from here, not from inside: the tab can be closed with the
+    // mouse while the prompt is open.
+    connect(bar, &PromptBar::accepted, this, [guard = QPointer<Tab>(tab)](const QString& text) {
         const core::Location dir = core::Location::fromCommandLine(QFile::encodeName(text.trimmed()));
         if (guard && dir.isValid())
             guard->navigate(dir);
