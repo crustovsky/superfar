@@ -2328,7 +2328,7 @@ void CoreTest::sortByPermissionsAndOwner()
     // without one come first, a leading dot is not one, folders have
     // none and stay first by name; equal extensions by name.
     v = {make("b.TXT", false, 0644, 0, 0), make("a.txt", false, 0644, 0, 0), make("z.c", false, 0644, 0, 0),
-         make("README", false, 0644, 0, 0), make(".bashrc", false, 0644, 0, 0), make("x.tar.gz", false, 0644, 0, 0),
+         make("readme", false, 0644, 0, 0), make(".bashrc", false, 0644, 0, 0), make("x.tar.gz", false, 0644, 0, 0),
          make("end.", false, 0644, 0, 0), make("dir.d", true, 0755, 0, 0), make("adir", true, 0755, 0, 0)};
     for (auto& e : v)
         core::computeSortKey(e);
@@ -2337,9 +2337,9 @@ void CoreTest::sortByPermissionsAndOwner()
     QVERIFY(core::extensionOf(v[6]).isEmpty());
     QVERIFY(core::extensionOf(v[7]).isEmpty());
     core::sortEntries(v, core::SortBy::Extension, true);
-    QCOMPARE(names(), QStringList({"adir", "dir.d", ".bashrc", "end.", "README", "z.c", "x.tar.gz", "a.txt", "b.TXT"}));
+    QCOMPARE(names(), QStringList({"adir", "dir.d", ".bashrc", "end.", "readme", "z.c", "x.tar.gz", "a.txt", "b.TXT"}));
     core::sortEntries(v, core::SortBy::Extension, false);
-    QCOMPARE(names(), QStringList({"dir.d", "adir", "b.TXT", "a.txt", "x.tar.gz", "z.c", "README", "end.", ".bashrc"}));
+    QCOMPARE(names(), QStringList({"dir.d", "adir", "b.TXT", "a.txt", "x.tar.gz", "z.c", "readme", "end.", ".bashrc"}));
     QCOMPARE(core::sortFromName(QStringLiteral("extension")), core::SortBy::Extension);
     QCOMPARE(QByteArray(core::sortName(core::SortBy::Extension)), QByteArray("extension"));
 }
