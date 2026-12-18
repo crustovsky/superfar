@@ -317,11 +317,11 @@ The rules on GitHub are files in `.github/rulesets/`, applied by
 `tools/protect.sh`. simplex and C64UV carry the same files and scripts:
 change all three together.
 
-Before a release: ctest in an `-fsanitize=address,undefined` build
-(tests/test_hostile.cpp is the input fuzz, tests/test_window.cpp the whole
-window), clang-tidy with the bugprone, cert, performance and clang-analyzer
-checks, a render with a light theme and one with plain Fusion, and a soak of
-tabs opening and closing while memory is sampled: it must plateau. `unshare
+CI also runs ctest and the smoke sessions in an `-fsanitize=address,undefined`
+build (tests/test_hostile.cpp is the input fuzz, tests/test_window.cpp the
+whole window) and `tools/tidy.sh`: clang-tidy with the checks in .clang-tidy,
+any finding fails. Before a release: a render with a light theme and one with
+plain Fusion, and a soak of tabs while memory is sampled: it must plateau. `unshare
 -Urm tools/screenshots.sh` re-renders the README screenshots.
 
 ## Non-goals

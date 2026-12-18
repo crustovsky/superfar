@@ -17,7 +17,7 @@ class QWidget;
 namespace menu {
 
 // Fills the bar with the menus; run is called with the chosen command.
-void build(QMenuBar* bar, std::function<void(keymap::Command)> run);
+void build(QMenuBar* bar, const std::function<void(keymap::Command)>& run);
 
 // What a right click was on.
 enum class Context {
@@ -43,6 +43,6 @@ QString entryText(const Entry& entry);
 // it closes. title, when given, is a first line saying what the
 // commands will act on.
 void popup(QWidget* parent, Context context, const QString& title, const QPoint& globalPos,
-           std::function<void(keymap::Command)> run);
+           const std::function<void(keymap::Command)>& run);
 
 } // namespace menu

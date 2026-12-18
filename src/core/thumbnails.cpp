@@ -23,7 +23,7 @@ QStringList fromStrv(GVariant* v)
     const gchar** items = g_variant_get_strv(v, &n);
     for (gsize i = 0; i < n; ++i)
         out << QString::fromUtf8(items[i]);
-    g_free(items);
+    g_free(static_cast<gpointer>(items));  // the array alone: the strings are the variant's
     return out;
 }
 } // namespace
@@ -213,7 +213,7 @@ qint64 Thumbnailer::madeFrom(const QString& path)
 
 QString Thumbnailer::request(const QString& uri, const QString& mime, Flavor flavor, qint64 modified)
 {
-    const QString path = cachedPath(uri, flavor);
+    QString path = cachedPath(uri, flavor);
     if (g_file_test(path.toUtf8().constData(), G_FILE_TEST_IS_REGULAR)) {
         // The daemon makes a new one over a stale one when asked; it is not
         // asked while the old picture is handed out as it is.

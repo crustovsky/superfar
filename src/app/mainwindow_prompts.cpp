@@ -65,6 +65,7 @@ void MainWindow::createFolders(const core::Location& dir, const std::vector<QByt
             return;
         if (!r.made.empty()) {
             std::vector<core::UndoItem> items;
+            items.reserve(r.made.size());
             for (const core::Location& made : r.made)
                 items.push_back(core::UndoItem::created(made, made.isNative()));
             self->undo_.record({r.made.size() == 1 ? tr("new folder %1").arg(r.made.front().displayName())

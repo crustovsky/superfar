@@ -45,5 +45,6 @@ public:
     {
         setText(text);
     }
-    QSize sizeHint() const override { return QLabel::sizeHint(); }
+    // Past ElidedLabel's on purpose: as wide as the text, where there is room.
+    QSize sizeHint() const override { return QLabel::sizeHint(); }  // NOLINT(bugprone-parent-virtual-call)
 };

@@ -178,7 +178,7 @@ QString entryText(const Entry& entry)
 }
 
 void popup(QWidget* parent, Context context, const QString& title, const QPoint& globalPos,
-           std::function<void(keymap::Command)> run)
+           const std::function<void(keymap::Command)>& run)
 {
     auto* m = new QMenu(parent);
     m->setAttribute(Qt::WA_DeleteOnClose);
@@ -199,7 +199,7 @@ void popup(QWidget* parent, Context context, const QString& title, const QPoint&
     m->popup(globalPos);
 }
 
-void build(QMenuBar* bar, std::function<void(keymap::Command)> run)
+void build(QMenuBar* bar, const std::function<void(keymap::Command)>& run)
 {
     for (const Group& g : groups()) {
         QMenu* m = bar->addMenu(QString::fromLatin1(g.title));

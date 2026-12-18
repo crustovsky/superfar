@@ -126,14 +126,14 @@ QString applyRule(const RenameRule& rule, const QString& oldName, int index)
         const QRegularExpression re(rule.pattern, options);
         if (!re.isValid() || !re.match(stem).hasMatch())
             return oldName;
-        out = stem;
+        out = std::move(stem);
         out.replace(re, rule.replacement);
         break;
     }
     case RenameRule::Mode::Replace: {
         if (rule.pattern.isEmpty() || !stem.contains(rule.pattern, rule.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive))
             return oldName;
-        out = stem;
+        out = std::move(stem);
         out.replace(rule.pattern, rule.replacement, rule.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive);
         break;
     }

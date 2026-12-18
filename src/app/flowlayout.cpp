@@ -13,7 +13,7 @@ FlowLayout::FlowLayout(int spacing)
 
 FlowLayout::~FlowLayout()
 {
-    while (QLayoutItem* item = takeAt(0))
+    while (QLayoutItem* item = FlowLayout::takeAt(0))  // this class's own: none below it is left
         delete item;
 }
 

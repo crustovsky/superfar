@@ -41,6 +41,45 @@ jobs:
         # cleanly and leave the right files behind.
         run: tools/smoke.sh build/src/app/superfar
 
+  sanitize:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      QT_QPA_PLATFORM: offscreen
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - name: Install toolchain and dependencies
+        run: |
+          pacman -Syu --noconfirm gcc cmake ninja pkgconf qt6-base glib2 glycin ttf-dejavu 7zip
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      # The same tests and sessions as above, with every bad read, leak
+      # and undefined operation made a failure.
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSUPERFAR_WERROR=ON
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Build
+        run: cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure --timeout 900
+      - name: Smoke runs
+        run: tools/smoke.sh build/src/app/superfar
+
+  tidy:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install toolchain and dependencies
+        run: pacman -Syu --noconfirm clang cmake ninja pkgconf qt6-base glib2 glycin
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      # The checks in .clang-tidy; any finding fails.
+      - name: clang-tidy
+        run: tools/tidy.sh
+
   packages:
     runs-on: ubuntu-latest
     container: archlinux:latest

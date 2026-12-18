@@ -105,13 +105,13 @@ FindQuery FindQuery::parse(const QString& line, qint64 nowSecs)
             if (!size)
                 bad();
             else
-                (term.at(4) == QLatin1Char('>') ? q.largerThan : q.smallerThan) = *size;
+                (term.at(4) == QLatin1Char('>') ? q.largerThan : q.smallerThan) = size;
         } else if (lower.startsWith(QLatin1String("newer:")) || lower.startsWith(QLatin1String("older:"))) {
             const auto when = parseWhen(term.mid(6), nowSecs);
             if (!when)
                 bad();
             else
-                (lower.startsWith(QLatin1String("newer")) ? q.newerThan : q.olderThan) = *when;
+                (lower.startsWith(QLatin1String("newer")) ? q.newerThan : q.olderThan) = when;
         } else if (lower.startsWith(QLatin1String("text:"))) {
             QString text = term.mid(5);
             text.remove(QLatin1Char('"'));

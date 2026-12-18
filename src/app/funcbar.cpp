@@ -26,7 +26,7 @@ public:
         initStyleOption(&opt);
         const int frame = style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &opt, this);
         const int room = width() - 2 * frame - 2;
-        const QString shown = fontMetrics().elidedText(text(), Qt::ElideRight, room);
+        QString shown = fontMetrics().elidedText(text(), Qt::ElideRight, room);
         // Never dots alone: the key at least, or nothing (a free key).
         const QString key = text().section(QLatin1Char(' '), 0, 0);
         if (shown.startsWith(key))
