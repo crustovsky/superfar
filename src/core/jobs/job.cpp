@@ -189,11 +189,16 @@ ErrorAction Job::askError(const Failure& f)
         std::lock_guard<std::mutex> lock(mutex_);
         // Unattended never escalates: a denied item is a failure in the
         // log. "As administrator, for all" speaks for denied items
-        // only; any other failure is still asked about.
+        // only; any other failure is still asked about. So does "Delete
+        // permanently, for all": it answers "there is no trash here" and
+        // nothing else, least of all a delete that failed.
         const bool admin = errorPolicy_ == ErrorAction::AsAdmin;
+        const bool forGood = errorPolicy_ == ErrorAction::DeletePermanently;
         if (admin && f.offerAdmin && !unattended_)
             return ErrorAction::AsAdmin;
-        if (errorPolicy_ != ErrorAction::Ask && !admin)
+        if (forGood && f.offerDelete)
+            return ErrorAction::DeletePermanently;
+        if (errorPolicy_ != ErrorAction::Ask && !admin && !forGood)
             return errorPolicy_;
         if (unattended_)
             return ErrorAction::Skip;  // the caller logs the failure

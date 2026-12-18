@@ -129,6 +129,7 @@ private Q_SLOTS:
     void wrongPasswordTheZipTakes();
     void extractLiteralNames();
     void packSkipPauseAndFailure();
+    void deleteForAllStillReports();
     void stoppedCopyLeavesNothing();
     void extractMergesAndKeepsModes();
     void extractSkipPauseAbort();
@@ -1525,6 +1526,47 @@ void JobsTest::wrongPasswordTheZipTakes()
     QCOMPARE(damaged.log().size(), 1u);
     QVERIFY2(damaged.log().front().path.endsWith(QStringLiteral("/t.zip/x.txt")), qPrintable(damaged.log().front().path));
     QVERIFY(!QFile::exists(tmp.path() + "/again/x.txt"));  // no rubbish placed
+}
+
+void JobsTest::deleteForAllStillReports()
+{
+    // "Delete permanently, for all" answers "no trash here" for the rest
+    // of the job; a delete that then fails is still asked about and
+    // logged (#147). It used to count as done, with an empty log.
+    if (::geteuid() == 0)
+        QSKIP("root is never denied");
+    QTemporaryDir other(QStringLiteral("/dev/shm/superfar-test-XXXXXX"));
+    if (!other.isValid())
+        QSKIP("needs /dev/shm");
+    write(other.path() + "/plain", "p");
+    QVERIFY(QDir().mkpath(other.path() + "/locked"));
+    write(other.path() + "/locked/f", "f");
+    QVERIFY(QFile::setPermissions(other.path() + "/locked", QFile::ReadOwner | QFile::ExeOwner));
+    const auto unlock = qScopeGuard([&] {
+        QFile::setPermissions(other.path() + "/locked", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    });
+    core::RemoveJob job({loc(other.path() + "/plain"), loc(other.path() + "/locked")}, false);
+    int offered = 0, others = 0;
+    connect(&job, &core::Job::failure, &job, [&](const core::Failure& f) {
+        if (f.offerDelete) {
+            ++offered;
+            job.answerError(core::ErrorAction::DeletePermanently, true);
+        } else {
+            ++others;
+            job.answerError(core::ErrorAction::Skip, false);
+        }
+    });
+    runJob(job);
+    if (offered == 0)
+        QSKIP("there is a trash on /dev/shm here");
+    QCOMPARE(offered, 1);  // for all
+    QVERIFY(!QFile::exists(other.path() + "/plain"));
+    QVERIFY(QFile::exists(other.path() + "/locked/f"));
+    QCOMPARE(others, 2);  // the file, then the folder it is still in
+    QCOMPARE(job.log().size(), 2u);
+    for (const core::LogEntry& e : job.log())
+        QCOMPARE(e.kind, core::LogEntry::Kind::Failed);
+    QVERIFY(job.log().front().path.endsWith(QStringLiteral("/locked/f")));
 }
 
 void JobsTest::packSkipPauseAndFailure()

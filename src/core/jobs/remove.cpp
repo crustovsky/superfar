@@ -54,9 +54,12 @@ struct RemoveJob::Impl {
             job.abort();
             return false;
         case ErrorAction::Retry:
-        case ErrorAction::DeletePermanently:
         case ErrorAction::AsAdmin:
             return true;
+        case ErrorAction::DeletePermanently:
+            if (offerDelete)
+                return true;
+            [[fallthrough]];  // not an answer to this: it stays in the log
         default:
             job.logFail(f.path, f.message);
             return true;
