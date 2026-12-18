@@ -57,21 +57,15 @@ void PdfPages::goToPage(int page)
     page = std::clamp(page, 1, info_.pages);
     page_ = page;
     strip_->setPages(page, info_.pages);
-    const double wanted = dpi();
+    // Each page is fitted to the slot by its own size (core does that).
+    const QSize box = slot_->size() * slot_->devicePixelRatioF();
     for (const Cached& c : cache_) {
-        if (c.page == page && c.dpi == wanted) {
+        if (c.page == page && c.box == box) {
             Q_EMIT pageReady(c.image);
             return;
         }
     }
-    renderer_->render(file_, page, wanted, generation_);
-}
-
-double PdfPages::dpi() const
-{
-    const QSize box = slot_->size() * slot_->devicePixelRatioF();
-    return core::fitDpi(info_.widthPt, info_.heightPt, static_cast<quint32>(std::max(1, box.width())),
-                        static_cast<quint32>(std::max(1, box.height())));
+    renderer_->render(file_, page, box, generation_);
 }
 
 void PdfPages::onInfo(quint64 generation, const core::PdfInfo& info)
@@ -87,7 +81,7 @@ void PdfPages::onInfo(quint64 generation, const core::PdfInfo& info)
     goToPage(1);
 }
 
-void PdfPages::onRendered(quint64 generation, int page, double dpi, const core::Raster& raster)
+void PdfPages::onRendered(quint64 generation, int page, QSize box, const core::Raster& raster)
 {
     if (generation != generation_)
         return;
@@ -98,7 +92,7 @@ void PdfPages::onRendered(quint64 generation, int page, double dpi, const core::
                        [](void* p) { delete static_cast<QByteArray*>(p); }, bytes);
     if (cache_.size() >= kCachedPages)
         cache_.erase(cache_.begin());
-    cache_.push_back({page, dpi, image});
+    cache_.push_back({page, box, image});
     if (page == page_)
         Q_EMIT pageReady(image);
 }

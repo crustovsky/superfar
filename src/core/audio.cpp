@@ -110,7 +110,8 @@ void AudioPlayer::probe(const Location& file, quint64 generation)
     const char* const entries = "stream=codec_name,sample_rate,channels,bit_rate,duration:stream_tags"
                                 ":format=duration,bit_rate:format_tags";
     const char* argv[] = {"ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", entries,
-                          "-of", "json", path.constData(), nullptr};
+                          "-of", "json", "-protocol_whitelist", "file", path.constData(), nullptr};
+    probe_.setOutputLimit(1 << 20);  // tags, however many a file claims
     probe_.run(argv, [this, generation](const Child::Result& r) {
         if (!r.spawned) {
             Q_EMIT failed(generation, r.missing ? QStringLiteral("ffprobe is not installed (package ffmpeg)") : r.error);
@@ -139,7 +140,8 @@ void AudioPlayer::play(const Location& file, double seconds, quint64 generation)
     const QByteArray at = QByteArray::number(std::max(0.0, seconds), 'f', 3);
     // No window, no picture of the cover, gone when the file ends.
     const char* argv[] = {"ffplay", "-nodisp", "-autoexit", "-vn", "-sn", "-nostats", "-hide_banner", "-loglevel",
-                          "error", "-ss", at.constData(), "-i", path.constData(), nullptr};
+                          "error", "-ss", at.constData(), "-protocol_whitelist", "file", "-i", path.constData(), nullptr};
+    play_.setOutputLimit(1 << 20);  // it plays for an hour and says only what went wrong
     play_.run(argv, [this, generation](const Child::Result& r) {
         if (!r.spawned)
             Q_EMIT failed(generation, r.missing ? QStringLiteral("ffplay is not installed (package ffmpeg)") : r.error);

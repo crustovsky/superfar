@@ -1828,7 +1828,7 @@ void CoreTest::pdfPages()
     bool done = false, missing = false;
     connect(&renderer, &core::PageRenderer::infoReady, [&](quint64, core::PdfInfo i) { got = i; done = true; });
     connect(&renderer, &core::PageRenderer::rendered,
-            [&](quint64, int p, double, core::Raster raster) { pageNumber = p; page = raster; done = true; });
+            [&](quint64, int p, QSize, core::Raster raster) { pageNumber = p; page = raster; done = true; });
     connect(&renderer, &core::PageRenderer::failed, [&](quint64, const QString& m, bool notInstalled) {
         missing = notInstalled;
         done = true;
@@ -1843,7 +1843,7 @@ void CoreTest::pdfPages()
     QCOMPARE(got.pages, 3);
     QCOMPARE(got.widthPt, 612.0);
     done = false;
-    renderer.render(pdf, 2, core::fitDpi(got.widthPt, got.heightPt, 306, 1000), 1);
+    renderer.render(pdf, 2, QSize(306, 1000), 1);
     while (!done)
         QTest::qWait(5);
     QCOMPARE(pageNumber, 2);

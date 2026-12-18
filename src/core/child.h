@@ -1,6 +1,6 @@
 // A child process run to its end for its output: spawned under
-// LC_ALL=C.UTF-8 with stdout and stderr piped, read whole, and killed
-// when cancelled. Cancelling a GIO read does not stop the child, which
+// LC_ALL=C.UTF-8 with stdout and stderr piped, read whole or up to a
+// limit, and killed when cancelled. Cancelling a GIO read does not stop the child, which
 // would then work to the end for nobody (rule 16), so the handle is
 // kept and force-exited. One run at a time: a new run cancels the one
 // before. The lister, the page renderer and the video probe each hold
@@ -28,6 +28,7 @@ public:
         bool spawned = false;  // false: the program could not be started
         bool missing = false;  // ... because it is not installed
         bool ok = false;       // it ran and exited with success
+        bool overflow = false; // it wrote more than the limit and was killed
         QByteArray out;
         QByteArray err;
         QString error;         // the spawn or read error, when there was one
@@ -57,6 +58,11 @@ public:
     void run(const char* const* argv, std::function<void(const Result&)> done, const QByteArray* input = nullptr,
              const char* const* env = nullptr);
     void cancel();
+    // The most either stream of the runs that follow may write. A program
+    // that writes more is killed, and its result says overflow with what
+    // came before the limit: what a tool writes about a hostile file is
+    // the file's to decide, and all of it would be held in memory.
+    void setOutputLimit(qint64 bytes) { limit_ = bytes; }
     // The same for a job's worker thread: returns when the program has
     // ended, or has been killed because cancellable was cancelled.
     static Result runBlocking(const char* const* argv, GCancellable* cancellable, const QByteArray* input = nullptr);
@@ -66,6 +72,7 @@ private:
     struct Call;
 
     bool ownSession_;
+    qint64 limit_ = -1;  // none
     GCancellable* cancellable_ = nullptr;
     GSubprocess* process_ = nullptr;
 };
