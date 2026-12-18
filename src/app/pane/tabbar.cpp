@@ -2,6 +2,7 @@
 
 #include "menu.h"
 
+#include <QApplication>
 #include <QContextMenuEvent>
 #include <QFontMetrics>
 #include <QMouseEvent>
@@ -17,8 +18,30 @@ TabBar::TabBar(QWidget* parent)
     });
 }
 
+void TabBar::mousePressEvent(QMouseEvent* event)
+{
+    pressed_ = event->pos();
+    QTabBar::mousePressEvent(event);
+}
+
+void TabBar::mouseMoveEvent(QMouseEvent* event)
+{
+    // While a tab is dragged the base class shows it in a widget of its
+    // own that follows the pointer; ours is left out meanwhile.
+    if ((event->buttons() & Qt::LeftButton) && count() > 1 && !dragging_
+        && (event->pos() - pressed_).manhattanLength() > QApplication::startDragDistance()) {
+        dragging_ = true;
+        update();
+    }
+    QTabBar::mouseMoveEvent(event);
+}
+
 void TabBar::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (dragging_) {
+        dragging_ = false;
+        update();
+    }
     if (event->button() == Qt::MiddleButton) {
         if (const int index = tabAt(event->pos()); index >= 0) {
             Q_EMIT closeRequested(index);
@@ -74,6 +97,6 @@ void TabBar::paintEvent(QPaintEvent*)
     for (int i = 0; i < count(); ++i)
         if (i != current)
             draw(i);
-    if (current >= 0)
+    if (current >= 0 && !dragging_)
         draw(current);  // last, so it overlaps its neighbours like Qt does
 }

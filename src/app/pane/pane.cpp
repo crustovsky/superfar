@@ -81,6 +81,23 @@ Pane::Pane(const Services& services, QWidget* parent)
 
     connect(tabBar_, &QTabBar::currentChanged, this, &Pane::onCurrentTab);
     connect(tabBar_, &TabBar::closeRequested, this, &Pane::closeTab);
+    // Dragged, or moved by a key: the strip has the new order already,
+    // the tabs themselves follow it.
+    tabBar_->setMovable(true);
+    connect(tabBar_, &QTabBar::tabMoved, this, [this](int from, int to) {
+        // Taking the shown tab out of the stack hides it for a moment,
+        // and with that it loses the focus: given back below.
+        const bool focused = current_ && current_->view()->hasFocus();
+        QWidget* tab = stack_->widget(from);
+        stack_->removeWidget(tab);
+        stack_->insertWidget(to, tab);
+        stack_->setCurrentIndex(tabBar_->currentIndex());
+        if (activeTab() != current_)
+            onCurrentTab(tabBar_->currentIndex());
+        if (focused)
+            current_->view()->setFocus();
+        Q_EMIT sessionChanged();
+    });
     connect(tabBar_, &TabBar::newTabRequested, this, [this] { newTab(core::Location::home()); });
     connect(tabBar_, &TabBar::commandRequested, this, [this](keymap::Command command) {
         // This pane's tabs, whichever pane is active: the strip takes no
@@ -475,6 +492,13 @@ bool Pane::execute(keymap::Command command)
     case Command::PrevTab:
         tabBar_->setCurrentIndex((cur + n - 1) % n);
         return true;
+    case Command::MoveTabLeft:
+    case Command::MoveTabRight: {
+        const int to = cur + (command == Command::MoveTabLeft ? -1 : 1);
+        if (to >= 0 && to < n)
+            tabBar_->moveTab(cur, to);  // not round the end: the strip has two
+        return true;
+    }
     case Command::LockTab:
         activeTab()->setLocked(!activeTab()->isLocked());
         retitle(activeTab());

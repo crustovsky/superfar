@@ -85,9 +85,9 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
   second. Shift: the plain key in another form (F9, F10: undo, redo). Ctrl: what
   is shown, F1 to F4 the window, F5 to F10 the tab. Alt: tools, panels, then marks;
   never Alt+F4. Ctrl+Shift: the overflow, F1 / F2 back and forward (Alt+Left / Right)
-- Tab switches panes; Shift+Tab focuses the tree; Ctrl+Shift+F3 (Ctrl+U) swaps
-  the panes' folders, Ctrl+Shift+F4 brings the other pane here; Ctrl+T new tab,
-  Ctrl+W close, Ctrl+Tab cycles; Ctrl+F10 (Ctrl+Shift+L) locks a tab ([name])
+- Tab switches panes; Shift+Tab the tree; Ctrl+Shift+F3 (Ctrl+U) swaps the panes'
+  folders, Ctrl+Shift+F4 brings the other here; Ctrl+T new tab, Ctrl+W close, Ctrl+Tab
+  cycles, Ctrl+Shift+F9 / F10 or a drag move it, Ctrl+F10 (Ctrl+Shift+L) locks it ([name])
 - F1 help (Shift+F1 about), F2 rename inline (Tab: the row's mode and
   owner cells, when shown), F3 view (/ finds, n next, : line, w wraps; a folder:
   compute size), F4 edit, F5 copy, F6 move, F7 mkdir, F8 trash, F9 menu, F10 quit

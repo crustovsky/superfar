@@ -68,7 +68,7 @@ thumbnail; nothing else changes.
 | | What you get | Where |
 |---|---|---|
 | **Two panes** | Always open, each with its own path bar, tabs and status line; the active one is unmistakable. They swap their folders, and one brings the other to where it is. | Tab, Ctrl+F1, Ctrl+F2, Ctrl+U, Ctrl+Shift+F4 |
-| **Tabs** | A tab owns its folder, sort, filter, marks, cursor and the trail of folders it showed, to go back and forward along. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10, Alt+Left, Alt+Right |
+| **Tabs** | A tab owns its folder, sort, filter, marks, cursor and the trail of folders it showed, to go back and forward along. Tabs come back on start, can be locked, and move along their strip by a key or a drag. | Ctrl+T, Ctrl+W, Ctrl+F10, Alt+Left, Alt+Right, Ctrl+Shift+PgUp, Ctrl+Shift+PgDown |
 | **Folder tree** | One tree that follows the active tab: the filesystem, the trash, your GTK bookmarks, mounts and the network. | Shift+Tab, Ctrl+F3 |
 | **Function key bar** | F1 to F10 with what they do, relabelled while Shift, Ctrl, Alt or Ctrl+Shift is held. The menu bar stays out of the way until F9, and a right click offers the same commands for what is under the pointer. | always on screen |
 | **Columns** | Size, Items, Modified, Permissions, Owner, Ext. A click on a header sorts by it (by extension too, to group files by kind). Drag a header to reorder, right click it to choose; each pane keeps its own. Size, count and date are never cut short. | Ctrl+F8, the header |
@@ -145,8 +145,8 @@ at its left end:
 | **F6** | move | extract | thumbnails | bookmark | copy name |
 | **F7** | new folder | link | hidden files | find | restore |
 | **F8** | trash | delete | columns | invert marks | empty trash |
-| **F9** | menu | undo | syntax colours | mark by pattern | |
-| **F10** | quit | redo | lock tab | unmark by pattern | |
+| **F9** | menu | undo | syntax colours | mark by pattern | tab left |
+| **F10** | quit | redo | lock tab | unmark by pattern | tab right |
 
 Each layer has one rule:
 
@@ -164,7 +164,7 @@ Each layer has one rule:
   brought to this folder; under F5, copy, the paths of the marked items as text
   (also Ctrl+Shift+C) and beside it their names; and in the F8 column,
   where trash and delete are, the trash itself: F7 restores, F8 empties
-  it.
+  it. F9 and F10 move the tab left and right along its strip.
 
 F1 shows the same grid and every key inside the window, with whatever
 you have remapped. A config written by 0.9 or older follows the keys

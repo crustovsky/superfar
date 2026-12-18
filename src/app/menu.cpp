@@ -73,6 +73,7 @@ const std::vector<Group>& groups()
         {"&Tabs", {
             {Command::NewTab, "&New tab"}, {Command::CloseTab, "&Close tab"},
             {Command::NextTab, "Ne&xt tab"}, {Command::PrevTab, "&Previous tab"}, {Command::LockTab, "&Lock tab"},
+            {Command::MoveTabLeft, "Move tab le&ft"}, {Command::MoveTabRight, "Move tab ri&ght"},
         }},
         {"&Help", {
             {Command::Help, "&Keys"}, {Command::About, "&About"},
@@ -136,6 +137,8 @@ const std::vector<Entry>& contextEntries(Context context)
     };
     static const std::vector<Entry> tabs = {
         {Command::NewTab}, {Command::CloseTab}, {Command::LockTab},
+        {Command::None},
+        {Command::MoveTabLeft}, {Command::MoveTabRight},
     };
     // A click in the tree has already taken the active tab to the
     // folder, so these act on it.

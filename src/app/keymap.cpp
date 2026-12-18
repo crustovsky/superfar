@@ -20,7 +20,8 @@ namespace {
 //          first (F1 back, F2 forward, F3 the panes swapped, F4 the
 //          other pane brought here); under F5, copy, the path and
 //          beside it the name as text; under F8, where trash and
-//          delete are, the trash itself (F7 restore, F8 empty).
+//          delete are, the trash itself (F7 restore, F8 empty); F9
+//          and F10 move the tab along its strip.
 //   Alt    tools and panels that open something or go somewhere, then
 //          the marks as one block (F8 to F10). Alt+F4 stays empty:
 //          window managers take it.
@@ -121,6 +122,10 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F3), Command::SwapPanes},
         {QKeySequence(Qt::CTRL | Qt::Key_U), Command::SwapPanes},  // what other two-pane managers use
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F4), Command::OtherPaneHere},
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9), Command::MoveTabLeft},
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_PageUp), Command::MoveTabLeft},  // as in browsers
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), Command::MoveTabRight},
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_PageDown), Command::MoveTabRight},
         {QKeySequence(Qt::SHIFT | Qt::Key_F7), Command::Link},  // F7 makes a folder, this a link
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), Command::CopyPath},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), Command::CopyPath},  // what other file managers use
@@ -242,6 +247,8 @@ QString label(Command command)
     case Command::CopyName: return QStringLiteral("Copy name");
     case Command::Link: return QStringLiteral("Link");
     case Command::SwapPanes: return QStringLiteral("Swap");
+    case Command::MoveTabLeft: return QStringLiteral("Tab left");
+    case Command::MoveTabRight: return QStringLiteral("Tab right");
     case Command::OtherPaneHere: return QStringLiteral("Other here");
     case Command::None: return {};
     }
@@ -280,6 +287,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::Restore, "Restore"}, {Command::EmptyTrash, "EmptyTrash"},
         {Command::CopyPath, "CopyPath"}, {Command::CopyName, "CopyName"}, {Command::Link, "Link"},
         {Command::SwapPanes, "SwapPanes"}, {Command::OtherPaneHere, "OtherPaneHere"},
+        {Command::MoveTabLeft, "MoveTabLeft"}, {Command::MoveTabRight, "MoveTabRight"},
     };
     return n;
 }

@@ -93,7 +93,7 @@ void AppTest::functionKeyLayers()
                                "ToggleHidden", "Columns", "ToggleHighlight", "LockTab"}},
         {Qt::AltModifier, {"GoTo", "Properties", "OpenTerminal", "-", "Pack", "Bookmark", "Find", "InvertMarks", "MarkGlob", "UnmarkGlob"}},
         // The fifth layer, for what the three had no room left for (#216).
-        {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "SwapPanes", "OtherPaneHere", "CopyPath", "CopyName", "Restore", "EmptyTrash", "-", "-"}},
+        {Qt::ControlModifier | Qt::ShiftModifier, {"Back", "Forward", "SwapPanes", "OtherPaneHere", "CopyPath", "CopyName", "Restore", "EmptyTrash", "MoveTabLeft", "MoveTabRight"}},
     };
     for (const auto& layer : layers) {
         QStringList row;
@@ -142,7 +142,7 @@ void AppTest::functionKeyLayers()
     QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\n {5}plain +Shift +Ctrl +Alt +Ctrl\\+Shift\\n"))));
     QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF2 +Rename +Multi-rename +Right +Properties +Forward\\n"))));
     QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF3 +View +Open with +Tree"))));
-    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF10 +Quit +Redo +Lock +Deselect\\n"))));
+    QVERIFY(text.contains(QRegularExpression(QStringLiteral("\\nF10 +Quit +Redo +Lock +Deselect +Tab right\\n"))));
 }
 
 void AppTest::keyShownInMenus()

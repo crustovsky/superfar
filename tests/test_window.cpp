@@ -172,6 +172,7 @@ private Q_SLOTS:
     void findTakesTerms();
     void linkIntoTheOtherPane();
     void panesSwapAndFollow();
+    void tabsMoveAlongTheStrip();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -383,7 +384,8 @@ void WindowTest::tabStripMenu()
     QVERIFY(menu);
     QList<int> expected;
     for (const menu::Entry& e : menu::contextEntries(menu::Context::Tabs))
-        expected << int(e.command);
+        if (e.command != Command::None)  // a separator
+            expected << int(e.command);
     QCOMPARE(commandsOf(menu), expected);
     QVERIFY(choose(menu, Command::NewTab));
     QCOMPARE(right()->tabCount(), 2);
@@ -1600,7 +1602,7 @@ void WindowTest::backAndForwardKeys()
     QCOMPARE(buttons[0]->text(), QStringLiteral("F1 Back"));
     QCOMPARE(buttons[1]->text(), QStringLiteral("F2 Forward"));
     QVERIFY(buttons[0]->isEnabled());
-    QVERIFY(!buttons[9]->isEnabled());
+    QCOMPARE(buttons[9]->text(), QStringLiteral("F10 Tab right"));
     QTest::keyRelease(tab->view(), Qt::Key_Shift, Qt::ControlModifier);
     QTest::keyRelease(tab->view(), Qt::Key_Control);
 
@@ -1874,6 +1876,82 @@ void WindowTest::panesSwapAndFollow()
     QCOMPARE(r->location(), loc(b_));
     QTRY_COMPARE(right()->activeTab()->location(), loc(a_));
     QTRY_COMPARE(right()->activeTab()->currentName(), QByteArray("one.txt"));
+}
+
+void WindowTest::tabsMoveAlongTheStrip()
+{
+    // Tabs stayed in the order they were opened (#234).
+    Pane* pane = left();
+    Tab* first = pane->activeTab();
+    Tab* second = pane->newTab(loc(a_ + "/sub"));
+    Tab* third = pane->newTab(loc(b_));
+    QTRY_COMPARE(third->location(), loc(b_));
+    QTRY_VERIFY(third->view()->hasFocus());
+    third->setLocked(true);
+    auto* bar = pane->findChild<QTabBar*>();
+    auto order = [&] { return pane->tabs(); };
+    auto titles = [&] {
+        QStringList t;
+        for (int i = 0; i < bar->count(); ++i)
+            t << bar->tabText(i);
+        return t;
+    };
+    const QStringList before = titles();
+    QCOMPARE(order(), QList<Tab*>({first, second, third}));
+
+    // Left by the key: the tab and its title change place with the
+    // neighbour, it stays the one shown and keeps its lock and focus.
+    QTest::keyClick(third->view(), Qt::Key_PageUp, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(order(), QList<Tab*>({first, third, second}));
+    QCOMPARE(titles(), QStringList({before[0], before[2], before[1]}));
+    QCOMPARE(pane->activeTab(), third);
+    QCOMPARE(bar->currentIndex(), 1);
+    QVERIFY(third->isLocked());
+    QVERIFY(third->isVisible() && !second->isVisible());
+    QVERIFY(third->view()->hasFocus());
+    window_->execute(Command::MoveTabLeft);
+    QCOMPARE(order(), QList<Tab*>({third, first, second}));
+    window_->execute(Command::MoveTabLeft);  // at the end: stays
+    QCOMPARE(order(), QList<Tab*>({third, first, second}));
+    QTest::keyClick(third->view(), Qt::Key_F10, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(order(), QList<Tab*>({first, third, second}));
+
+    // Switching still shows the tab its title names.
+    window_->execute(Command::NextTab);
+    QCOMPARE(pane->activeTab(), second);
+    QTRY_VERIFY(second->isVisible());
+    window_->execute(Command::PrevTab);
+    QCOMPARE(pane->activeTab(), third);
+
+    // What a drag ends in: another tab than the current one moved.
+    bar->moveTab(0, 2);
+    QCOMPARE(order(), QList<Tab*>({third, second, first}));
+    QCOMPARE(pane->activeTab(), third);
+    QVERIFY(third->isVisible());
+
+    // A drag with the mouse: the first tab pulled past the second.
+    {
+        const QPoint from = bar->tabRect(0).center();
+        const QPoint to(bar->tabRect(1).right() - 2, from.y());
+        QTest::mousePress(bar, Qt::LeftButton, {}, from);
+        for (int x = from.x(); x <= to.x(); x += 8)
+            QTest::mouseMove(bar, QPoint(x, from.y()));
+        QTest::mouseMove(bar, to);
+        QTest::mouseRelease(bar, Qt::LeftButton, {}, to);
+        QCOMPARE(order(), QList<Tab*>({second, third, first}));
+        QCOMPARE(pane->activeTab(), third);
+        QTRY_VERIFY(third->isVisible());
+        bar->moveTab(1, 0);  // back, for what follows
+        QCOMPARE(order(), QList<Tab*>({third, second, first}));
+    }
+
+    // The session keeps the order.
+    window_->close();
+    const auto saved = config_->session().left;
+    QCOMPARE(saved.size(), 3);
+    QCOMPARE(saved[0].uri, loc(b_).uri());
+    QVERIFY(saved[0].locked);
+    QCOMPARE(saved[2].uri, loc(a_).uri());
 }
 
 void WindowTest::revealFromALockedTab()

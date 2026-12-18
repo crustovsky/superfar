@@ -90,6 +90,8 @@ QString describe(keymap::Command c)
     case Command::Link: return QStringLiteral("symbolic links to the marked items (or the cursor) in the other pane's folder, or one typed");
     case Command::SwapPanes: return QStringLiteral("the two panes exchange the folders they show");
     case Command::OtherPaneHere: return QStringLiteral("the other pane goes to this folder");
+    case Command::MoveTabLeft: return QStringLiteral("move the tab one place to the left on its strip (or drag it)");
+    case Command::MoveTabRight: return QStringLiteral("move the tab one place to the right");
     case Command::OpenTerminal: return QStringLiteral("open a terminal in this folder: xdg-terminal-exec, else $TERMINAL, with your shell");
     case Command::None: return {};
     }

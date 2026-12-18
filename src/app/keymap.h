@@ -91,6 +91,8 @@ enum class Command {
     CopyName,          // Ctrl+Shift+F6: their names
     SwapPanes,         // Ctrl+Shift+F3: the two active tabs exchange their folders
     OtherPaneHere,     // Ctrl+Shift+F4: the other pane shows this folder
+    MoveTabLeft,       // Ctrl+Shift+F9: the active tab changes place with its neighbour
+    MoveTabRight,      // Ctrl+Shift+F10
     Link,              // Shift+F7: symbolic links to the marked items, in the other pane
 };
 
