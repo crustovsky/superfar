@@ -24,7 +24,10 @@ public:
     explicit Monitor(QObject* parent = nullptr);
     ~Monitor() override;
 
-    void watch(const Location& dir);
+    // stamp: the folder's, from before it was listed (Listing::stamp()).
+    // If it has another by the time it is watched, something came or
+    // went in between, and changed() says so. 0: not known.
+    void watch(const Location& dir, quint64 stamp = 0);
     void stop();
     bool active() const { return monitor_ != nullptr; }
 
@@ -38,6 +41,7 @@ Q_SIGNALS:
 
 private:
     struct Hook;
+    struct StampCheck;
     void onEvent();
     void onEntryEvent(const QByteArray& name, bool done);
     void flush();
@@ -45,6 +49,7 @@ private:
 
     GFileMonitor* monitor_ = nullptr;
     unsigned long handler_ = 0;
+    quint64 watches_ = 0;  // which watch a stamp was asked for
     Location dir_;
     QTimer* timer_;
     qint64 burstStart_ = 0;

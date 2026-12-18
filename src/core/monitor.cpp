@@ -3,8 +3,10 @@
 #include "core/gobject.h"
 
 #include <QDateTime>
+#include <QPointer>
 #include <QTimer>
 
+#include <memory>
 #include <utility>
 
 namespace core {
@@ -34,6 +36,21 @@ struct Monitor::Hook {
     }
 };
 
+struct Monitor::StampCheck {
+    QPointer<Monitor> monitor;
+    quint64 watch;
+    quint64 stamp;
+
+    static void onInfo(GObject* source, GAsyncResult* result, gpointer data)
+    {
+        std::unique_ptr<StampCheck> check(static_cast<StampCheck*>(data));
+        GPtr<GFileInfo> info(g_file_query_info_finish(G_FILE(source), result, nullptr));
+        Monitor* self = check->monitor;
+        if (self && self->watches_ == check->watch && info && stampOf(info.get()) != check->stamp)
+            self->onEvent();
+    }
+};
+
 Monitor::Monitor(QObject* parent)
     : QObject(parent)
     , timer_(new QTimer(this))
@@ -55,7 +72,7 @@ Monitor::~Monitor()
     stop();
 }
 
-void Monitor::watch(const Location& dir)
+void Monitor::watch(const Location& dir, quint64 stamp)
 {
     stop();
     if (!dir.isValid())
@@ -65,10 +82,14 @@ void Monitor::watch(const Location& dir)
         return;
     dir_ = dir;  // backends without monitoring: the tab reloads after jobs instead
     handler_ = g_signal_connect(monitor_, "changed", G_CALLBACK(&Hook::onChanged), this);
+    if (stamp != 0)
+        g_file_query_info_async(dir.gfile(), kStampAttributes, G_FILE_QUERY_INFO_NONE, G_PRIORITY_DEFAULT, nullptr,
+                                &StampCheck::onInfo, new StampCheck{this, watches_, stamp});
 }
 
 void Monitor::stop()
 {
+    ++watches_;
     timer_->stop();
     tick_->stop();
     quiet_->stop();

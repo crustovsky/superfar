@@ -129,9 +129,8 @@ GStreamer, Poppler, Boost, an auto-updater, a search indexer.
 - Backspace and Left go up; Right and Enter open the cursor folder;
   Enter on an archive (zip, tar.*, 7z, rar, iso, ...) opens it as a
   read-only folder listed by bsdtar in a child process, F5 extracts the
-  marked members to the other pane. An encrypted one asks for its password in
-  the window; it lives in the tab while there, goes to the child by stdin, never
-  argv, and is never stored. 7z (optional) reads what bsdtar cannot decrypt
+  marked members to the other pane. A password is asked in the window, kept
+  while the tab is in there, never stored, never in argv; 7z is optional
 - Ctrl+L edits the path (accepts remote URIs and admin:///path, root by
   polkit; an unmounted one is mounted, credentials asked in the window);
   Alt+F1 (Ctrl+G) go to folder, fuzzy over history by frecency; Ctrl+R reloads
@@ -195,7 +194,7 @@ src/core/             no widgets, GIO only, tested headless with QtTest
                       g_file_copy and g_file_move with a progress callback:
                       Pause blocks in it, Skip cancels the per-file
                       cancellable. A failed trash offers permanent delete.
-                      Extract (unpack.cpp) and pack run bsdtar; attributes is chmod -R with
+                      Extract and pack run bsdtar; attributes is chmod -R with
                       X. Each records what it did (undo.h); undo inverts it,
                       records the inverse (redo), trashes, asks before deleting
   monitor.cpp         coalesced: entries came or went, or one changed in place
@@ -238,7 +237,9 @@ src/app/
 4. **Stale work is harmless.** Every async request carries the tab's
    generation id; navigation bumps it and old replies are dropped.
    In-flight loads are cancelled with a GCancellable.
-5. **Stream large folders.** The first batch paints before the load ends.
+5. **Stream large folders.** The first batch paints before the load ends, and
+   what is done to its rows (cursor, marks) stays. No extra trip to a thread
+   before it: that ends behind the first paint (35 ms).
 6. **Native paths.** Never assume UTF-8. Names are bytes from GIO;
    convert with the display-name function only for painting.
 7. **No god classes.** A class past about 15 fields gets split. Files stay
@@ -316,23 +317,17 @@ A release is three steps, because main only takes pull requests:
 
 1. `tools/release.sh X.Y.Z` opens the pull request that bumps the version
    in CMakeLists.txt (the one source) and the PKGBUILD.
-2. `tools/release.sh --tag X.Y.Z` tags main after the merge and pushes the
-   tag. That runs release.yml, which refuses a tag that disagrees with
-   CMakeLists.txt, builds the pacman package and the binary tarball on Arch
-   and attaches both to a GitHub release.
-3. `tools/release.sh --checksum X.Y.Z` opens the pull request with the tag
-   tarball's checksum in the PKGBUILD's sha256sums (the AUR copy must
-   match), which is then copied to the AUR.
+2. `--tag X.Y.Z`, after the merge, tags main. release.yml refuses a tag that
+   disagrees with CMakeLists.txt, builds the pacman package and the binary
+   tarball on Arch and attaches both to a GitHub release.
+3. `--checksum X.Y.Z` opens the pull request with the tag tarball's checksum
+   in the PKGBUILD, which is then copied to the AUR.
 
 Never tag by hand and never move a tag. CI builds the same two files on
-every push, runs ctest and `tools/smoke.sh` (scripted offscreen sessions
-that must exit cleanly and leave the right files).
-
-The rules on GitHub are files: `.github/rulesets/main.json` (no deletion,
-no force-push, pull requests only, `build-test` and `packages` must pass)
-and `tags.json` (`v*` tags cannot be deleted or moved). `tools/protect.sh`
-applies them and the repository settings that go with them. simplex and
-C64UV carry the same files and scripts: change all three together.
+every push, runs ctest and `tools/smoke.sh` (scripted offscreen sessions).
+The rules on GitHub are files in `.github/rulesets/`, applied by
+`tools/protect.sh`. simplex and C64UV carry the same files and scripts:
+change all three together.
 
 Before a release: ctest in an `-fsanitize=address,undefined` build
 (tests/test_hostile.cpp is the input fuzz, tests/test_window.cpp the whole

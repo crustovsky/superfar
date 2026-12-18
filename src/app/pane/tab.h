@@ -154,6 +154,7 @@ private:
     QByteArray markKey() const;
     void stashMarks();
     void restoreMarks();
+    void keepWhatWasDone();
 
     core::Location location_;
     quint64 generation_ = 0;

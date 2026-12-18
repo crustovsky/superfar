@@ -134,6 +134,7 @@ void Tab::onSearchFinished(quint64 generation, quint64 scanned)
 {
     if (generation != generation_)
         return;
+    keepWhatWasDone();
     model_->finishLoad();
     restoreMarks();
     placeCursor();
@@ -381,12 +382,13 @@ void Tab::onFinished(quint64 generation)
 {
     if (generation != generation_)
         return;
+    keepWhatWasDone();
     model_->finishLoad();
     restoreMarks();
     placeCursor();
     updateStatus();
     space_->request(location_, generation_);
-    monitor_->watch(location_);
+    monitor_->watch(location_, listing_->stamp());
     if (benchReporter_)
         bench::mark("loaded");
     Q_EMIT loaded();

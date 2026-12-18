@@ -29,6 +29,9 @@ public:
     void start(const Location& dir, quint64 generation);
     void cancel();
     bool running() const { return job_ != nullptr; }
+    // When the local folder listed last had changed last, read before
+    // its entries were; 0 for a remote one. See Monitor::watch().
+    quint64 stamp() const { return stamp_; }
 
 Q_SIGNALS:
     void batch(quint64 generation, std::vector<core::Entry> entries);
@@ -38,6 +41,7 @@ Q_SIGNALS:
 private:
     struct Job;
     Job* job_ = nullptr;
+    quint64 stamp_ = 0;
 };
 
 } // namespace core

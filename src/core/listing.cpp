@@ -88,6 +88,7 @@ struct Listing::Job {
     GPtr<GCancellable> cancellable;
     GPtr<GFileEnumerator> enumerator;
     bool first = true;
+    quint64 stamp = 0;  // written by open() in its thread, before onOpened
 
     void detach()
     {
@@ -130,21 +131,50 @@ struct Listing::Job {
         first = false;
     }
 
-    static void onEnumerated(GObject* source, GAsyncResult* result, gpointer data)
+    // What g_file_enumerate_children_async does for a local folder, with
+    // its stamp taken first. One trip to a thread for both: a second one
+    // would end behind the window's first paint and cost the first rows
+    // some 35 ms.
+    static void open(GTask* task, gpointer source, gpointer data, GCancellable* cancellable)
     {
         auto* job = static_cast<Job*>(data);
+        GFile* dir = G_FILE(source);
+        GPtr<GFileInfo> info(g_file_query_info(dir, kStampAttributes, G_FILE_QUERY_INFO_NONE, cancellable, nullptr));
+        job->stamp = info ? stampOf(info.get()) : 0;
+        GError* error = nullptr;
+        if (GFileEnumerator* en = g_file_enumerate_children(dir, kAttributes, G_FILE_QUERY_INFO_NONE, cancellable, &error))
+            g_task_return_pointer(task, en, g_object_unref);
+        else
+            g_task_return_error(task, error);
+    }
+
+    static void onOpened(GObject*, GAsyncResult* result, gpointer data)
+    {
+        GError* error = nullptr;
+        auto* en = static_cast<GFileEnumerator*>(g_task_propagate_pointer(G_TASK(result), &error));
+        static_cast<Job*>(data)->opened(en, error);
+    }
+
+    static void onEnumerated(GObject* source, GAsyncResult* result, gpointer data)
+    {
         GError* error = nullptr;
         GFileEnumerator* en = g_file_enumerate_children_finish(G_FILE(source), result, &error);
+        static_cast<Job*>(data)->opened(en, error);
+    }
+
+    void opened(GFileEnumerator* en, GError* error)
+    {
         if (!en) {
-            job->fail(GErrorPtr(error));
+            fail(GErrorPtr(error));
             return;
         }
-        job->enumerator.reset(en);
-        if (!job->owner) {
-            delete job;
+        enumerator.reset(en);
+        if (!owner) {
+            delete this;
             return;
         }
-        job->requestNext();
+        owner->stamp_ = stamp;
+        requestNext();
     }
 
     static void onNext(GObject* source, GAsyncResult* result, gpointer data)
@@ -199,6 +229,13 @@ void Listing::start(const Location& dir, quint64 generation)
     job->generation = generation;
     job->cancellable.reset(g_cancellable_new());
     job_ = job;
+    stamp_ = 0;
+    if (dir.isNative()) {
+        GPtr<GTask> task(g_task_new(dir.gfile(), job->cancellable.get(), &Job::onOpened, job));
+        g_task_set_task_data(task.get(), job, nullptr);
+        g_task_run_in_thread(task.get(), &Job::open);
+        return;
+    }
     g_file_enumerate_children_async(dir.gfile(), kAttributes, G_FILE_QUERY_INFO_NONE,
                                     G_PRIORITY_DEFAULT, job->cancellable.get(),
                                     &Job::onEnumerated, job);

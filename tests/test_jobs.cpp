@@ -1,4 +1,5 @@
 // Jobs and the monitor against a real temp directory.
+#include "core/listing.h"
 #include "core/admin.h"
 #include "core/archive.h"
 #include "core/fileops.h"
@@ -103,6 +104,7 @@ private Q_SLOTS:
     void removePermanent();
     void trashOrDelete();
     void monitor();
+    void monitorSeesWhatCameBefore();
     void monitorTellsWritingFromListing();
     void mkdir();
     void undoStack();
@@ -322,6 +324,33 @@ void JobsTest::monitor()
     QVERIFY(changed.wait(2000));
     QTest::qWait(600);
     QCOMPARE(changed.size(), 2);
+}
+
+void JobsTest::monitorSeesWhatCameBefore()
+{
+    // A file made after the folder was listed and before it is watched
+    // is reported all the same; with none, nothing is.
+    QTemporaryDir tmp;
+    write(tmp.path() + "/old", "x");
+    core::Listing listing;
+    QSignalSpy listed(&listing, &core::Listing::finished);
+    listing.start(loc(tmp.path()), 1);
+    QVERIFY(listed.wait(2000));
+    QVERIFY(listing.stamp() != 0);
+    core::Monitor mon;
+    QSignalSpy changed(&mon, &core::Monitor::changed);
+    mon.watch(loc(tmp.path()), listing.stamp());
+    QTest::qWait(700);
+    QCOMPARE(changed.size(), 0);
+    mon.stop();
+    write(tmp.path() + "/new", "x");
+    mon.watch(loc(tmp.path()), listing.stamp());
+    QTRY_COMPARE(changed.size(), 1);
+    // The answer for a watch that is over is not taken for the next one's.
+    mon.watch(loc(tmp.path()), listing.stamp());
+    mon.watch(loc(tmp.path()));
+    QTest::qWait(700);
+    QCOMPARE(changed.size(), 1);
 }
 
 void JobsTest::monitorTellsWritingFromListing()

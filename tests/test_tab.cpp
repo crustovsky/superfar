@@ -66,6 +66,8 @@ class TabTest : public QObject {
 private Q_SLOTS:
     void initTestCase();
     void init();
+    void createdWhileLoading();
+    void usedWhileLoading();
     void marksComeBack();
     void marksActOnlyWhereTheyLive();
     void vanishedNamesAreNotRestored();
@@ -121,6 +123,61 @@ void TabTest::init()
     write(root_ + "/sub/inner.txt", "in");
     write(root_ + "/a.txt", "a");
     write(root_ + "/b.txt", "b");
+}
+
+void TabTest::createdWhileLoading()
+{
+    // The status line speaks while the folder is read and once more
+    // when it has been, before the load is over: a file made at each of
+    // these moments shows up, the last one too (#133).
+    Tab tab(services_);
+    QStringList made;
+    auto writer = connect(&tab, &Tab::statusChanged, &tab, [&] {
+        made << QStringLiteral("new%1").arg(made.size());
+        write(root_ + '/' + made.last(), "x");
+    });
+    connect(&tab, &Tab::loaded, &tab, [&] { disconnect(writer); });
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QVERIFY(made.size() >= 2);
+    QTRY_COMPARE(tab.entryNames().size(), 3 + made.size());
+
+    // Not a folder, so not watched; and the next load is.
+    load(tab, [&] { tab.navigate(loc(root_ + "/a.txt")); });  // lands in its folder
+    QVERIFY(tab.monitoring());
+    write(root_ + "/last", "x");
+    QTRY_VERIFY(tab.entryNames().contains(QStringLiteral("last")));
+}
+
+void TabTest::usedWhileLoading()
+{
+    // The rows can be used from the first batch on, and the end of the
+    // load takes nothing back: not the cursor, not the marks (#136).
+    Tab tab(services_);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    tab.view()->setCurrentIndex(tab.view()->model()->index(1, 0));
+    QCOMPARE(tab.currentName(), QByteArray("a.txt"));
+    tab.execute(keymap::Command::Mark);  // a.txt, marked before the reload
+    tab.view()->setCurrentIndex(tab.view()->model()->index(0, 0));
+
+    bool used = false;
+    // The first batch puts the cursor on the first row: from there on.
+    auto use = connect(tab.view()->selectionModel(), &QItemSelectionModel::currentChanged, &tab, [&](const QModelIndex& now) {
+        if (used || !now.isValid())
+            return;
+        used = true;
+        QCOMPARE(now.row(), 0);
+        tab.execute(keymap::Command::Mark);
+        tab.view()->setCurrentIndex(tab.view()->model()->index(2, 0));
+    });
+    load(tab, [&] { tab.reload(); });
+    disconnect(use);
+    QVERIFY(used);
+    QCOMPARE(tab.currentName(), QByteArray("b.txt"));
+    QCOMPARE(markedNames(tab), QStringList({"a.txt", "sub"}));
+
+    // Left alone, a reload puts the cursor back as ever.
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(tab.currentName(), QByteArray("b.txt"));
 }
 
 void TabTest::marksComeBack()

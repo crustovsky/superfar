@@ -81,6 +81,21 @@ void Tab::restoreMarks()
         model_->applyMarks(names);
 }
 
+// The rows were in use before the load ended, and its end sorts them
+// anew: a cursor moved off the first row, where the first batch put it,
+// and marks set meanwhile win over what the load was to restore.
+void Tab::keepWhatWasDone()
+{
+    if (view_->currentIndex().row() > 0)
+        cursorName_ = currentName();
+    const QSet<QByteArray> made = model_->markedNames();
+    if (made.isEmpty())
+        return;
+    if (pendingMarks_.isEmpty())
+        pendingMarks_ = marks_.take(markKey());
+    pendingMarks_.unite(made);
+}
+
 void Tab::markGlob(const QString& pattern, bool on)
 {
     model_->markGlob(pattern, on);
