@@ -89,7 +89,10 @@ SyncPanel::SyncPanel(QWidget* parent)
         if (gen == generation_)
             summary_->setText(tr("Comparing, %1 so far").arg(counted(static_cast<qint64>(n), tr("entry"), tr("entries"))));
     });
-    connect(comparer_, &core::Comparer::failed, this, [this](quint64, const QString& m) { summary_->setText(m); });
+    connect(comparer_, &core::Comparer::failed, this, [this](quint64 gen, const QString& m) {
+        if (gen == generation_)
+            summary_->setText(tr("Cannot compare: %1").arg(m));
+    });
     setFocusProxy(table_);
 }
 
@@ -124,6 +127,7 @@ QString SyncPanel::describe(core::Difference d)
     case core::Difference::RightNewer: return tr("right newer");
     case core::Difference::SizeDiffers: return tr("size differs");
     case core::Difference::ContentDiffers: return tr("content differs");
+    case core::Difference::Unreadable: return tr("cannot be read");
     }
     return {};
 }
@@ -146,7 +150,15 @@ void SyncPanel::onFinished(quint64 generation, std::vector<core::CompareEntry> e
                                                  sideText(e.rightExists, e.isDir, e.rightSize, e.rightModified)});
         row->setData(0, Qt::UserRole, static_cast<qulonglong>(i));
         row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
-        row->setCheckState(0, diff ? Qt::Checked : Qt::Unchecked);
+        // What could not be read is shown and never acted on.
+        const bool unreadable = e.difference == core::Difference::Unreadable;
+        if (unreadable) {
+            row->setFlags(row->flags() & ~Qt::ItemIsUserCheckable);
+            row->setToolTip(2, e.note);
+            row->setText(2, QStringLiteral("%1 (%2)").arg(describe(e.difference), e.note));
+        } else {
+            row->setCheckState(0, diff ? Qt::Checked : Qt::Unchecked);
+        }
     }
     summary_->setText(tr("%1 compared, %2 differ").arg(counted(static_cast<qint64>(entries_.size()), tr("entry"), tr("entries"))).arg(different));
 }
@@ -156,7 +168,7 @@ std::vector<const core::CompareEntry*> SyncPanel::checkedEntries() const
     std::vector<const core::CompareEntry*> out;
     for (int i = 0; i < table_->topLevelItemCount(); ++i) {
         QTreeWidgetItem* row = table_->topLevelItem(i);
-        if (row->checkState(0) == Qt::Checked)
+        if ((row->flags() & Qt::ItemIsUserCheckable) && row->checkState(0) == Qt::Checked)
             out.push_back(&entries_[row->data(0, Qt::UserRole).toULongLong()]);
     }
     return out;
