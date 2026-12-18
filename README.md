@@ -67,7 +67,7 @@ thumbnail; nothing else changes.
 
 | | What you get | Where |
 |---|---|---|
-| **Two panes** | Always open, each with its own path bar, tabs and status line; the active one is unmistakable. | Tab, Ctrl+F1, Ctrl+F2 |
+| **Two panes** | Always open, each with its own path bar, tabs and status line; the active one is unmistakable. They swap their folders, and one brings the other to where it is. | Tab, Ctrl+F1, Ctrl+F2, Ctrl+U, Ctrl+Shift+F4 |
 | **Tabs** | A tab owns its folder, sort, filter, marks, cursor and the trail of folders it showed, to go back and forward along. Tabs come back on start and can be locked. | Ctrl+T, Ctrl+W, Ctrl+F10, Alt+Left, Alt+Right |
 | **Folder tree** | One tree that follows the active tab: the filesystem, the trash, your GTK bookmarks, mounts and the network. | Shift+Tab, Ctrl+F3 |
 | **Function key bar** | F1 to F10 with what they do, relabelled while Shift, Ctrl, Alt or Ctrl+Shift is held. The menu bar stays out of the way until F9, and a right click offers the same commands for what is under the pointer. | always on screen |
@@ -139,8 +139,8 @@ at its left end:
 |---|---|---|---|---|---|
 | **F1** | help | about | left pane | go to | back |
 | **F2** | rename | multi-rename | right pane | properties | forward |
-| **F3** | view | open with | tree | terminal | |
-| **F4** | edit | new file | preview | | |
+| **F3** | view | open with | tree | terminal | swap panes |
+| **F4** | edit | new file | preview | | other pane here |
 | **F5** | copy | sync | sizes | pack | copy path |
 | **F6** | move | extract | thumbnails | bookmark | copy name |
 | **F7** | new folder | link | hidden files | find | restore |
@@ -160,7 +160,8 @@ Each layer has one rule:
   left to the window manager.
 - **Ctrl+Shift** is what the others had no room for: back and forward
   along the tab's trail, also on Alt+Left, Alt+Right and a mouse's thumb
-  buttons; under F5, copy, the paths of the marked items as text
+  buttons; the two panes swapped (also Ctrl+U) and the other pane
+  brought to this folder; under F5, copy, the paths of the marked items as text
   (also Ctrl+Shift+C) and beside it their names; and in the F8 column,
   where trash and delete are, the trash itself: F7 restores, F8 empties
   it.

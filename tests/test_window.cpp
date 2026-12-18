@@ -171,6 +171,7 @@ private Q_SLOTS:
     void pathAndNameAsText();
     void findTakesTerms();
     void linkIntoTheOtherPane();
+    void panesSwapAndFollow();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -1822,6 +1823,57 @@ void WindowTest::linkIntoTheOtherPane()
     window_->execute(Command::Undo);
     QTRY_VERIFY(!QFileInfo(b_ + "/one.txt").isSymLink());
     QVERIFY(QFile::exists(a_ + "/one.txt"));
+}
+
+void WindowTest::panesSwapAndFollow()
+{
+    // One pane set from the other (#232).
+    Tab* l = left()->activeTab();
+    Tab* r = right()->activeTab();
+    QTRY_VERIFY(l->entryNames().contains(QStringLiteral("two.txt")));
+    l->reloadWithCursor("two.txt");
+    QTRY_COMPARE(l->currentName(), QByteArray("two.txt"));
+    QTRY_VERIFY(l->view()->hasFocus());
+    const QByteArray atB = r->currentName();
+    QVERIFY(!atB.isEmpty());
+
+    // Swap: the folders change sides, each cursor with its folder, and
+    // the active pane stays the active one.
+    QTest::keyClick(l->view(), Qt::Key_U, Qt::ControlModifier);
+    QTRY_COMPARE(l->location(), loc(b_));
+    QTRY_COMPARE(r->location(), loc(a_));
+    QTRY_COMPARE(l->currentName(), atB);
+    QTRY_COMPARE(r->currentName(), QByteArray("two.txt"));
+    QVERIFY(l->view()->hasFocus());
+    // It is a navigation: Back in each tab undoes it.
+    QTRY_VERIFY(l->canGoBack() && r->canGoBack());
+    window_->execute(Command::SwapPanes);
+    QTRY_COMPARE(l->location(), loc(a_));
+    QTRY_COMPARE(r->location(), loc(b_));
+    QTRY_COMPARE(l->currentName(), QByteArray("two.txt"));
+
+    // Other pane here: the same folder on both sides, the cursor on the same item.
+    QTest::keyClick(l->view(), Qt::Key_F4, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_COMPARE(r->location(), loc(a_));
+    QTRY_COMPARE(r->currentName(), QByteArray("two.txt"));
+    QCOMPARE(l->location(), loc(a_));
+    // Again, with the cursor elsewhere: only the cursor moves.
+    l->reloadWithCursor("one.txt");
+    QTRY_COMPARE(l->currentName(), QByteArray("one.txt"));
+    window_->execute(Command::OtherPaneHere);
+    QTRY_COMPARE(r->currentName(), QByteArray("one.txt"));
+
+    // A locked tab on the other side stays: the folder opens beside it.
+    r->navigate(loc(b_));
+    QTRY_COMPARE(r->location(), loc(b_));
+    QTRY_VERIFY(!r->currentName().isEmpty());
+    r->setLocked(true);
+    const int tabs = right()->tabCount();
+    window_->execute(Command::OtherPaneHere);
+    QCOMPARE(right()->tabCount(), tabs + 1);
+    QCOMPARE(r->location(), loc(b_));
+    QTRY_COMPARE(right()->activeTab()->location(), loc(a_));
+    QTRY_COMPARE(right()->activeTab()->currentName(), QByteArray("one.txt"));
 }
 
 void WindowTest::revealFromALockedTab()

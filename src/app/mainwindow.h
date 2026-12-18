@@ -51,6 +51,8 @@ private:
     void setActivePane(Pane* pane);
     Pane* otherPane() const { return active_ == left_ ? right_ : left_; }
     void togglePane(Pane* pane);
+    void swapPanes();      // the two active tabs exchange folders
+    void otherPaneHere();  // the other pane's tab goes where the active one is
     void toggleTree();
     void showTree();
     void startTransfer(bool move);

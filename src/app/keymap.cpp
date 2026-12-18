@@ -17,7 +17,8 @@ namespace {
 //   Ctrl   what is shown, toggles only: F1 to F4 the parts of the
 //          window, F5 to F10 the settings of the tab.
 //   Ctrl+Shift  what the three above had no room for: going places
-//          first (F1 back, F2 forward); under F5, copy, the path and
+//          first (F1 back, F2 forward, F3 the panes swapped, F4 the
+//          other pane brought here); under F5, copy, the path and
 //          beside it the name as text; under F8, where trash and
 //          delete are, the trash itself (F7 restore, F8 empty).
 //   Alt    tools and panels that open something or go somewhere, then
@@ -117,6 +118,9 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::ALT | Qt::Key_Left), Command::Back},  // what browsers and file managers use
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F2), Command::Forward},
         {QKeySequence(Qt::ALT | Qt::Key_Right), Command::Forward},
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F3), Command::SwapPanes},
+        {QKeySequence(Qt::CTRL | Qt::Key_U), Command::SwapPanes},  // what other two-pane managers use
+        {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F4), Command::OtherPaneHere},
         {QKeySequence(Qt::SHIFT | Qt::Key_F7), Command::Link},  // F7 makes a folder, this a link
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), Command::CopyPath},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), Command::CopyPath},  // what other file managers use
@@ -237,6 +241,8 @@ QString label(Command command)
     case Command::CopyPath: return QStringLiteral("Copy path");
     case Command::CopyName: return QStringLiteral("Copy name");
     case Command::Link: return QStringLiteral("Link");
+    case Command::SwapPanes: return QStringLiteral("Swap");
+    case Command::OtherPaneHere: return QStringLiteral("Other here");
     case Command::None: return {};
     }
     return {};
@@ -273,6 +279,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::OpenTerminal, "OpenTerminal"}, {Command::Back, "Back"}, {Command::Forward, "Forward"},
         {Command::Restore, "Restore"}, {Command::EmptyTrash, "EmptyTrash"},
         {Command::CopyPath, "CopyPath"}, {Command::CopyName, "CopyName"}, {Command::Link, "Link"},
+        {Command::SwapPanes, "SwapPanes"}, {Command::OtherPaneHere, "OtherPaneHere"},
     };
     return n;
 }

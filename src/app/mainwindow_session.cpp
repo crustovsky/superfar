@@ -94,3 +94,34 @@ void MainWindow::raiseWindow()
     raise();
     activateWindow();
 }
+
+namespace {
+// Takes a tab where another is (or was): its folder, and its cursor's item.
+void bring(Tab* tab, const core::Location& dir, const QByteArray& cursor)
+{
+    if (!dir.isValid())
+        return;
+    if (dir == tab->location()) {
+        tab->reloadWithCursor(cursor);  // there already: only the cursor moves
+        return;
+    }
+    tab->setCursorOnLoad(cursor);
+    tab->navigate(dir);
+}
+} // namespace
+
+void MainWindow::swapPanes()
+{
+    Tab* here = active_->activeTab();
+    Tab* there = otherPane()->activeTab();
+    const core::Location a = here->location(), b = there->location();
+    const QByteArray atA = here->currentName(), atB = there->currentName();
+    bring(here, b, atB);
+    bring(there, a, atA);
+}
+
+void MainWindow::otherPaneHere()
+{
+    const Tab* here = active_->activeTab();
+    bring(otherPane()->activeTab(), here->location(), here->currentName());
+}

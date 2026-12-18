@@ -407,6 +407,12 @@ void MainWindow::execute(keymap::Command command)
     case Command::Link:
         startLink();
         return;
+    case Command::SwapPanes:
+        swapPanes();
+        return;
+    case Command::OtherPaneHere:
+        otherPaneHere();
+        return;
     case Command::Mkdir:
         promptMkdir();
         return;

@@ -89,6 +89,8 @@ enum class Command {
     EmptyTrash,        // Ctrl+Shift+F8: everything in the trash, for good
     CopyPath,          // Ctrl+Shift+F5: the paths of the marked items, as text
     CopyName,          // Ctrl+Shift+F6: their names
+    SwapPanes,         // Ctrl+Shift+F3: the two active tabs exchange their folders
+    OtherPaneHere,     // Ctrl+Shift+F4: the other pane shows this folder
     Link,              // Shift+F7: symbolic links to the marked items, in the other pane
 };
 
