@@ -117,6 +117,7 @@ std::vector<std::pair<QKeySequence, Command>>& table()
         {QKeySequence(Qt::ALT | Qt::Key_Left), Command::Back},  // what browsers and file managers use
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F2), Command::Forward},
         {QKeySequence(Qt::ALT | Qt::Key_Right), Command::Forward},
+        {QKeySequence(Qt::SHIFT | Qt::Key_F7), Command::Link},  // F7 makes a folder, this a link
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), Command::CopyPath},
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), Command::CopyPath},  // what other file managers use
         {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6), Command::CopyName},
@@ -235,6 +236,7 @@ QString label(Command command)
     case Command::EmptyTrash: return QStringLiteral("Empty trash");
     case Command::CopyPath: return QStringLiteral("Copy path");
     case Command::CopyName: return QStringLiteral("Copy name");
+    case Command::Link: return QStringLiteral("Link");
     case Command::None: return {};
     }
     return {};
@@ -270,7 +272,7 @@ const std::vector<std::pair<Command, const char*>>& names()
         {Command::Undo, "Undo"}, {Command::Redo, "Redo"}, {Command::ToggleHighlight, "ToggleHighlight"},
         {Command::OpenTerminal, "OpenTerminal"}, {Command::Back, "Back"}, {Command::Forward, "Forward"},
         {Command::Restore, "Restore"}, {Command::EmptyTrash, "EmptyTrash"},
-        {Command::CopyPath, "CopyPath"}, {Command::CopyName, "CopyName"},
+        {Command::CopyPath, "CopyPath"}, {Command::CopyName, "CopyName"}, {Command::Link, "Link"},
     };
     return n;
 }

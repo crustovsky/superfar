@@ -84,6 +84,7 @@ thumbnail; nothing else changes.
 | **Archives** | Open as read-only folders, extract members with F5 or whole archives with Shift+F6 (also on the right-click menu), pack the marked items into zip, tar.gz, tar.xz, tar.zst or 7z. An encrypted one asks for its password in the window, once per stay; it is never stored. | Enter, F5, Shift+F6, Alt+F5 |
 | **Open with and edit** | Open the marked items with another app: type to narrow the list, Enter opens, Ctrl+Enter also makes it the default; text that names no app runs as a command. F4 edits in a terminal with `$VISUAL`, `$EDITOR`, else nvim, vim, nano or vi. | Shift+F3, F4 |
 | **Multi-rename** | Wildcards, regex, find and replace, numbering, case and presets, with a live preview that calls out clashes. | Shift+F2 |
+| **Links** | Symbolic links to the marked items in the other pane's folder, or one typed; a name that is taken is asked about like a copy's, and undo takes the links back. The list shows where a link points; copy and move keep it a link. | Shift+F7 |
 | **The trash** | Opened from the tree. The marked items go back where they were, their folder made again if it is gone, a name taken meanwhile asked about; a restore can be undone. Emptying asks first. | Ctrl+Shift+F7, Ctrl+Shift+F8 |
 | **Undo and redo** | Copy, move, trash, rename, new folder or file, extract, pack and attribute changes can be taken back. What an operation created goes to the trash, what it replaced comes back from it, and an item changed since is left alone. Nothing is deleted, except where there is no trash (a network share): there undo asks before it deletes. | Ctrl+Z, Ctrl+Shift+Z, Shift+F9, Shift+F10 |
 | **Folder sync** | Compares the two panes by size, time and, if asked, SHA-256; copies or trashes what you check. | Shift+F5 |
@@ -142,7 +143,7 @@ at its left end:
 | **F4** | edit | new file | preview | | |
 | **F5** | copy | sync | sizes | pack | copy path |
 | **F6** | move | extract | thumbnails | bookmark | copy name |
-| **F7** | new folder | | hidden files | find | restore |
+| **F7** | new folder | link | hidden files | find | restore |
 | **F8** | trash | delete | columns | invert marks | empty trash |
 | **F9** | menu | undo | syntax colours | mark by pattern | |
 | **F10** | quit | redo | lock tab | unmark by pattern | |
@@ -151,7 +152,7 @@ Each layer has one rule:
 
 - **plain** is FAR's row.
 - **Shift** is the plain key in another form: rename and multi-rename,
-  trash and delete. The menu and quit have no other form, so Shift+F9
+  a new folder and a new link, trash and delete. The menu and quit have no other form, so Shift+F9
   and Shift+F10 hold undo and redo.
 - **Ctrl** is what is shown, each key a switch: F1 to F4 the parts of
   the window, F5 to F10 the settings of the tab.

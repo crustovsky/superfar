@@ -170,6 +170,7 @@ private Q_SLOTS:
     void restoreAndEmptyTheTrash();
     void pathAndNameAsText();
     void findTakesTerms();
+    void linkIntoTheOtherPane();
     void pasteFromElsewhereKeepsMarks();
     void archivesRefuseRenameAndProperties();
     void viewRefusesAFifo();
@@ -1801,6 +1802,26 @@ void WindowTest::findTakesTerms()
     Tab* found = left()->activeTab();
     QTRY_COMPARE(found->entryNames(), QStringList({"sub/holds.txt"}));
     QTRY_VERIFY(shows(left(), QStringLiteral("1 match for text:word")));
+}
+
+void WindowTest::linkIntoTheOtherPane()
+{
+    // Shift+F7 asks where, the other pane's folder offered (#230).
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("one.txt")));
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    QTest::keyClick(tab->view(), Qt::Key_F7, Qt::ShiftModifier);
+    QTRY_VERIFY(window_->findChild<PromptBar*>());
+    QVERIFY(shows(window_->findChild<PromptBar*>(), QStringLiteral("Link to one.txt in")));
+    QCOMPARE(promptEdit()->text(), b_);
+    QTest::keyClick(promptEdit(), Qt::Key_Return);
+    QTRY_COMPARE(QFileInfo(b_ + "/one.txt").symLinkTarget(), a_ + "/one.txt");
+    QTRY_VERIFY(!window_->findChild<core::Job*>());
+    QTRY_VERIFY(right()->activeTab()->entryNames().contains(QStringLiteral("one.txt")));
+    window_->execute(Command::Undo);
+    QTRY_VERIFY(!QFileInfo(b_ + "/one.txt").isSymLink());
+    QVERIFY(QFile::exists(a_ + "/one.txt"));
 }
 
 void WindowTest::revealFromALockedTab()

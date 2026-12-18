@@ -29,7 +29,8 @@ const std::vector<Group>& groups()
             {Command::Activate, "&Open"}, {Command::OpenWith, "Open &with"}, {Command::View, "&View"},
             {Command::Edit, "&Edit"}, {Command::Preview, "&Preview"}, {Command::Properties, "P&roperties"},
             {Command::None, ""},
-            {Command::Copy, "&Copy"}, {Command::Move, "&Move"}, {Command::Pack, "Pac&k into an archive"},
+            {Command::Copy, "&Copy"}, {Command::Move, "&Move"}, {Command::Link, "&Link to"},
+            {Command::Pack, "Pac&k into an archive"},
             {Command::Extract, "E&xtract to"},
             {Command::Rename, "Re&name"},
             {Command::MultiRename, "Multi-rename"}, {Command::Mkdir, "New &folder"}, {Command::NewFile, "New f&ile"},
@@ -97,7 +98,7 @@ const std::vector<Entry>& contextEntries(Context context)
     static const std::vector<Entry> item = {
         {Command::Activate}, {Command::OpenWith}, {Command::View}, {Command::Edit}, {Command::Preview},
         {Command::None},
-        {Command::Copy}, {Command::Move}, {Command::Rename}, {Command::MultiRename}, {Command::Pack},
+        {Command::Copy}, {Command::Move}, {Command::Link}, {Command::Rename}, {Command::MultiRename}, {Command::Pack},
         {Command::Trash}, {Command::DeletePermanent},
         {Command::None},
         {Command::CopyClip}, {Command::CutClip}, {Command::Paste},

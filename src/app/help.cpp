@@ -87,6 +87,7 @@ QString describe(keymap::Command c)
     case Command::EmptyTrash: return QStringLiteral("empty the trash (confirm in window)");
     case Command::CopyPath: return QStringLiteral("copy the paths of the marked items as text, one per line");
     case Command::CopyName: return QStringLiteral("copy their names as text");
+    case Command::Link: return QStringLiteral("symbolic links to the marked items (or the cursor) in the other pane's folder, or one typed");
     case Command::OpenTerminal: return QStringLiteral("open a terminal in this folder: xdg-terminal-exec, else $TERMINAL, with your shell");
     case Command::None: return {};
     }

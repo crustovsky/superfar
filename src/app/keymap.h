@@ -89,6 +89,7 @@ enum class Command {
     EmptyTrash,        // Ctrl+Shift+F8: everything in the trash, for good
     CopyPath,          // Ctrl+Shift+F5: the paths of the marked items, as text
     CopyName,          // Ctrl+Shift+F6: their names
+    Link,              // Shift+F7: symbolic links to the marked items, in the other pane
 };
 
 Command lookup(const QKeySequence& key);

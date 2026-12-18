@@ -54,6 +54,7 @@ private:
     void toggleTree();
     void showTree();
     void startTransfer(bool move);
+    void startLink();        // Shift+F7: links to the marked items, in the other pane
     void extractArchives();  // Shift+F6: whole archives, one job each
     void promptMkdir();
     void promptFind();  // Alt+F7: what to look for below the tab's folder

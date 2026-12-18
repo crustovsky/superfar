@@ -404,6 +404,9 @@ void MainWindow::execute(keymap::Command command)
     case Command::Move:
         startTransfer(true);
         return;
+    case Command::Link:
+        startLink();
+        return;
     case Command::Mkdir:
         promptMkdir();
         return;

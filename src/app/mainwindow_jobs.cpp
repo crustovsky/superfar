@@ -6,6 +6,7 @@
 #include "counted.h"
 #include "core/admin.h"
 #include "core/jobs/extract.h"
+#include "core/jobs/link.h"
 #include "core/jobs/remove.h"
 #include "core/jobs/transfer.h"
 #include "core/jobs/undo.h"
@@ -79,6 +80,31 @@ void MainWindow::startTransfer(bool move)
         auto* job = new core::TransferJob(sources, target, move);
         job->setSubject(what);
         job->setPlan(tr("%1 from %2 to %3").arg(what, from.displayPath(), target.displayPath()));
+        runJob(job, tab, from, target, bar->queued());
+    });
+}
+
+void MainWindow::startLink()
+{
+    Tab* tab = active_->activeTab();
+    if (tab->isArchive()) {
+        active_->showMessage(tr("Archives are read-only here"));
+        return;
+    }
+    const auto sources = tab->selectedLocations();
+    if (sources.empty())
+        return;
+    const QString what = tab->selectionText();
+    PromptBar* bar = strip_->prompt(tr("Link to %1 in").arg(what), tr("Link"),
+                                    otherPane()->activeTab()->location().displayPath(), true);
+    const core::Location from = tab->location();
+    connect(bar, &PromptBar::accepted, this, [this, bar, tab = QPointer<Tab>(tab), from, sources, what](const QString& text) {
+        const core::Location target = core::Location::fromCommandLine(QFile::encodeName(text.trimmed()));
+        if (!target.isValid())
+            return;
+        auto* job = new core::LinkJob(sources, target);
+        job->setSubject(what);
+        job->setPlan(tr("links to %1 from %2 in %3").arg(what, from.displayPath(), target.displayPath()));
         runJob(job, tab, from, target, bar->queued());
     });
 }

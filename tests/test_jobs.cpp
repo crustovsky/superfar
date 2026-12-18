@@ -5,6 +5,7 @@
 #include "core/fileops.h"
 #include "core/jobs/attributes.h"
 #include "core/jobs/extract.h"
+#include "core/jobs/link.h"
 #include "core/jobs/pack.h"
 #include "core/jobs/queue.h"
 #include "core/jobs/remove.h"
@@ -117,6 +118,7 @@ private Q_SLOTS:
     void undoMoveAcrossFilesystems();
     void undoTrash();
     void restoreFromATrashFolder();
+    void linksToItems();
     void trashAsTheBackendShowsIt();
     void undoOverwrite();
     void overwriteWithoutTrash();
@@ -920,6 +922,47 @@ void JobsTest::restoreFromATrashFolder()
     QVERIFY(QFile::exists(files + "restore-me.txt"));
     takeBack(std::move(redo), 0, true);
     QCOMPARE(read(tmp.path() + "/was/here/restore-me.txt"), QByteArray("back"));
+}
+
+void JobsTest::linksToItems()
+{
+    // Symlinks could not be made (#230).
+    QTemporaryDir tmp;
+    makeTree(tmp.path() + "/src");
+    QVERIFY(QDir().mkpath(tmp.path() + "/dst"));
+    write(tmp.path() + "/dst/a.txt", "in the way");
+    core::LinkJob job({loc(tmp.path() + "/src/a.txt"), loc(tmp.path() + "/src/sub"),
+                       core::Location::fromUri(QStringLiteral("sftp://nowhere.invalid/remote.txt"))},
+                      loc(tmp.path() + "/dst"));
+    job.setConflictPolicy(core::ConflictAction::Rename);
+    runJob(job);
+    QCOMPARE(job.title(), QStringLiteral("Link"));
+    // Each under its item's name, pointing at its absolute path; the
+    // name that was taken got another.
+    QCOMPARE(read(tmp.path() + "/dst/a.txt"), QByteArray("in the way"));
+    QCOMPARE(QFileInfo(tmp.path() + "/dst/a (2).txt").symLinkTarget(), tmp.path() + "/src/a.txt");
+    QCOMPARE(read(tmp.path() + "/dst/a (2).txt"), QByteArray("aaa"));
+    QVERIFY(QFileInfo(tmp.path() + "/dst/sub").isSymLink());
+    QCOMPARE(read(tmp.path() + "/dst/sub/deep/c.txt"), QByteArray("c"));
+    // A remote item has no path to point at.
+    QCOMPARE(job.log().size(), 1u);
+    QVERIFY(job.log().front().message.contains(QStringLiteral("only local items")));
+
+    // Replacing: what was there goes to the trash, and undo brings it
+    // back after taking the link away. The items linked to stay.
+    core::LinkJob over({loc(tmp.path() + "/src/a.txt")}, loc(tmp.path() + "/dst"));
+    over.setConflictPolicy(core::ConflictAction::Overwrite);
+    runJob(over);
+    QVERIFY(over.log().empty());
+    QVERIFY(QFileInfo(tmp.path() + "/dst/a.txt").isSymLink());
+    takeBack(entryOf(over));
+    QVERIFY(!QFileInfo(tmp.path() + "/dst/a.txt").isSymLink());
+    QCOMPARE(read(tmp.path() + "/dst/a.txt"), QByteArray("in the way"));
+    takeBack(entryOf(job));
+    QVERIFY(!QFileInfo::exists(tmp.path() + "/dst/sub") && !QFileInfo(tmp.path() + "/dst/sub").isSymLink());
+    QVERIFY(!QFileInfo(tmp.path() + "/dst/a (2).txt").isSymLink());
+    QCOMPARE(read(tmp.path() + "/src/sub/deep/c.txt"), QByteArray("c"));
+    QCOMPARE(read(tmp.path() + "/src/a.txt"), QByteArray("aaa"));
 }
 
 void JobsTest::trashAsTheBackendShowsIt()
