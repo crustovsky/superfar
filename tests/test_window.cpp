@@ -17,6 +17,7 @@
 #include "keymap.h"
 #include "mainwindow.h"
 #include "menu.h"
+#include "multirename.h"
 #include "openwith.h"
 #include "pane/columns.h"
 #include "pane/listview.h"
@@ -36,6 +37,7 @@
 #include <QUrl>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDir>
 #include <QFile>
@@ -163,6 +165,10 @@ private Q_SLOTS:
     void viewerLoadsOnInAOneLineFile();
     void upFromALockedTab();
     void propertiesOverDBus();
+    void pasteFromElsewhereKeepsMarks();
+    void archivesRefuseRenameAndProperties();
+    void viewRefusesAFifo();
+    void hiddenTreeNotesOnlyWhatItLoaded();
     void syncPanel();
     void packPanelEnterPacksOnce();
     void aQuestionWaitsItsTurn();
@@ -1473,6 +1479,87 @@ void WindowTest::viewerLoadsOnInAOneLineFile()
     QCOMPARE(shown.count(QChar(0xfffd)), 0);
     QCOMPARE(shown.at(kWindow - 1), QChar(0xe9));
     QTest::keyClick(text, Qt::Key_Escape);
+}
+
+void WindowTest::pasteFromElsewhereKeepsMarks()
+{
+    // Files copied in another program come from a folder no tab shows.
+    // The job took the active tab for its source and cleared its marks
+    // when done: the tab pasted into (#174).
+    QTemporaryDir elsewhere;
+    write(elsewhere.path() + "/pasted.txt", "from another app");
+    Tab* tab = left()->activeTab();
+    window_->execute(Command::MarkAll);
+    const int marked = tab->markedCount();
+    QVERIFY(marked >= 3);
+    QApplication::clipboard()->setMimeData(uris::make({loc(elsewhere.path() + "/pasted.txt")}, false));
+    window_->execute(Command::Paste);
+    QTRY_VERIFY(QFile::exists(a_ + "/pasted.txt"));
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("pasted.txt")));
+    QTest::qWait(100);  // the job's end is what cleared them
+    QCOMPARE(tab->markedCount(), marked);
+
+    // Copied here and pasted into the other pane, the marks still go.
+    window_->execute(Command::CopyClip);
+    window_->execute(Command::SwitchPane);
+    window_->execute(Command::Paste);
+    QTRY_VERIFY(QFile::exists(b_ + "/one.txt"));
+    QTRY_COMPARE(tab->markedCount(), 0);
+}
+
+void WindowTest::archivesRefuseRenameAndProperties()
+{
+    // Shift+F2 and Alt+F2 opened their panels on members of an archive,
+    // which are not files: paths that exist nowhere (#174).
+    QCOMPARE(QProcess::execute("bsdtar", {"-a", "-cf", a_ + "/r.zip", "-C", a_, "one.txt", "two.txt"}), 0);
+    Tab* tab = left()->activeTab();
+    tab->navigate(loc(a_ + "/r.zip"));
+    QTRY_VERIFY(tab->isArchive());
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("one.txt")));
+    window_->execute(Command::MarkAll);
+    for (const Command command : {Command::MultiRename, Command::Properties}) {
+        window_->execute(command);
+        QVERIFY(!left()->findChild<MultiRenamePanel*>() || !left()->findChild<MultiRenamePanel*>()->isVisible());
+        QVERIFY(!left()->findChild<PropertiesPanel*>() || !left()->findChild<PropertiesPanel*>()->isVisible());
+        QVERIFY(tab->view()->hasFocus());
+    }
+}
+
+void WindowTest::viewRefusesAFifo()
+{
+    // F3 opened it and a GIO thread sat in open() for good, waiting
+    // for a writer (#174).
+    QCOMPARE(::mkfifo(QFile::encodeName(a_ + "/pipe").constData(), 0600), 0);
+    Tab* tab = left()->activeTab();
+    QTRY_VERIFY(tab->entryNames().contains(QStringLiteral("pipe")));
+    tab->reloadWithCursor("pipe");
+    QTRY_COMPARE(tab->currentName(), QByteArray("pipe"));
+    window_->execute(Command::View);
+    QVERIFY(!left()->findChild<Viewer*>() || !left()->findChild<Viewer*>()->isVisible());
+    QVERIFY(tab->view()->hasFocus());
+    // A file beside it still opens.
+    tab->reloadWithCursor("one.txt");
+    QTRY_COMPARE(tab->currentName(), QByteArray("one.txt"));
+    window_->execute(Command::View);
+    QTRY_VERIFY(left()->findChild<Viewer*>() && left()->findChild<Viewer*>()->isVisible());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+}
+
+void WindowTest::hiddenTreeNotesOnlyWhatItLoaded()
+{
+    // Every folder that changed while the tree was hidden was noted for
+    // its return, known to the tree or not: one URI each, without end
+    // (#174).
+    window_->execute(Command::ToggleTree);
+    QTRY_VERIFY(!tree()->isVisible());
+    for (int i = 0; i < 50; ++i)
+        tree()->refresh(loc(QStringLiteral("/no/such/place/%1").arg(i)));
+    QCOMPARE(tree()->notedWhileHidden(), 0);
+    tree()->refresh(loc(QStringLiteral("/")));  // the root is always loaded
+    QCOMPARE(tree()->notedWhileHidden(), 1);
+    window_->execute(Command::ToggleTree);
+    QTRY_VERIFY(tree()->isVisible());
+    QCOMPARE(tree()->notedWhileHidden(), 0);
 }
 
 void WindowTest::propertiesOverDBus()

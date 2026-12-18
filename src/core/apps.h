@@ -75,5 +75,8 @@ QString editorCommand(QString* error = nullptr);
 
 // Quotes raw name bytes for a POSIX shell.
 QByteArray shellQuote(const QByteArray& arg);
+// A file name in the folder the command runs in, quoted: "-rf" becomes
+// ./-rf, since quotes do not stop a program reading it as an option.
+QByteArray shellQuoteName(const QByteArray& name);
 
 } // namespace core

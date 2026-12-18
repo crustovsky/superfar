@@ -105,6 +105,8 @@ private Q_SLOTS:
     void sevenZipListing();
     void childInput();
     void pdfPages();
+    void namesThatLookLikeOptions();
+    void finishedMountsAreLetGo();
     void videoFrames();
     void audioProbeAndPlay();
     void childRuns();
@@ -1785,6 +1787,28 @@ void CoreTest::archiveListing()
     QFile out(tmp.path() + "/out/b.txt");
     QVERIFY(out.open(QIODevice::ReadOnly));
     QCOMPARE(out.readAll(), QByteArray("world!"));
+}
+
+void CoreTest::namesThatLookLikeOptions()
+{
+    // Quotes do not stop a program from reading -rf as options (#174).
+    QCOMPARE(core::shellQuoteName("-rf"), QByteArray("'./-rf'"));
+    QCOMPARE(core::shellQuoteName("--help me.txt"), QByteArray("'./--help me.txt'"));
+    QCOMPARE(core::shellQuoteName("plain.txt"), QByteArray("'plain.txt'"));
+    QCOMPARE(core::shellQuoteName("a-b"), QByteArray("'a-b'"));
+}
+
+void CoreTest::finishedMountsAreLetGo()
+{
+    // One GMountOperation per mount or unmount stayed for the life of
+    // the window (#174). A local folder has no volume to mount: the
+    // call ends at once, with an error, and nothing is kept for it.
+    core::Mounts mounts;
+    int ended = 0;
+    for (int i = 0; i < 5; ++i)
+        mounts.mountLocation(core::Location::fromPath(QDir::tempPath().toLocal8Bit()), [&](const QString&) { ++ended; });
+    QTRY_COMPARE(ended, 5);
+    QCOMPARE(mounts.operationsInFlight(), 0u);
 }
 
 void CoreTest::pdfPages()

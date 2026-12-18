@@ -86,6 +86,7 @@ public:
     core::Location cursorLocation() const;
     QStringList entryNames() const;  // display names of every entry, hidden included
     bool cursorIsDir() const;
+    bool cursorIsSpecial() const;  // a FIFO, socket or device
     void markGlob(const QString& pattern, bool on);
 
     // Whether this tab is the one its pane shows (rule 13).
@@ -119,7 +120,7 @@ Q_SIGNALS:
     void loaded();
     void folderChanged();  // the monitor saw something; a reload follows
     void cursorChanged(const core::Location& item);  // invalid when none
-    void navigated(const core::Location& dir);       // a user navigation, for history
+    void navigated(const core::Location& dir);       // a user navigation that got there, for history
     // Navigation while locked; cursor is the name it was to land on, if any.
     void openInNewTab(const core::Location& dir, const QByteArray& cursor);
     void sortChanged();                              // for the session
@@ -190,6 +191,7 @@ private:
     QByteArray landingName_;  // where the cursor goes when a job removes its item
     bool current_ = true;
     bool loading_ = false;  // a listing or a search runs; its end restores cursor and marks
+    bool visiting_ = false; // navigate() asked for this load: navigated() follows if it ends well
     bool dirty_ = false;    // changed while not current or while editing
     bool locked_ = false;
     bool benchReporter_ = false;

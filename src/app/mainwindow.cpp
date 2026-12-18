@@ -115,7 +115,7 @@ MainWindow::MainWindow(Config* config, const core::Location& left, const core::L
     connect(cmdline_, &CommandLine::insertNameRequested, this, [this] {
         const core::Location item = active_->activeTab()->cursorLocation();
         if (item.isValid())
-            cmdline_->insert(QString::fromUtf8(core::shellQuote(item.basename())) + QLatin1Char(' '));
+            cmdline_->insert(QString::fromUtf8(core::shellQuoteName(item.basename())) + QLatin1Char(' '));
     });
 
     for (Pane* pane : {left_, right_}) {

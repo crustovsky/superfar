@@ -400,6 +400,7 @@ void UndoJob::run()
         p.to = item.other.isValid() ? item.other.displayPath() : QString();
         report(p);
         GCancellable* c = beginItem();
+        const size_t done = undoItems().size();
         switch (item.kind) {
         case UndoItem::Kind::Created: impl.created(item, c); break;
         case UndoItem::Kind::Trashed: impl.trashed(item, c); break;
@@ -407,6 +408,12 @@ void UndoJob::run()
         case UndoItem::Kind::Folder: impl.folder(item); break;
         case UndoItem::Kind::Attributes: impl.attributes(item); break;
         }
+        // Aborted at this item (its move cancelled, its question left
+        // unanswered) and nothing was done to it: it is still to undo.
+        const bool cancellable = item.kind == UndoItem::Kind::Created || item.kind == UndoItem::Kind::Trashed
+                                 || item.kind == UndoItem::Kind::Moved;
+        if (cancellable && isAborted() && undoItems().size() == done)
+            break;
         --left_;
         ++p.itemsDone;
     }

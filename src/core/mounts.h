@@ -61,7 +61,12 @@ private:
     GVolumeMonitor* monitor_;
     std::vector<unsigned long> handlers_;
     quint64 nextToken_ = 1;
-    std::vector<std::pair<quint64, GMountOperation*>> prompts_;  // open, op is ref'd
+public:
+    size_t operationsInFlight() const { return prompts_.size(); }  // for tests
+
+private:
+    void dropPrompt(GMountOperation* op);
+    std::vector<std::pair<quint64, GMountOperation*>> prompts_;  // in flight, op is ref'd
 };
 
 } // namespace core

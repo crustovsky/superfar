@@ -2,6 +2,7 @@
 
 #include "core/gobject.h"
 
+#include <algorithm>
 #include <QPointer>
 
 namespace core {
@@ -77,6 +78,8 @@ struct Mounts::Op {
     void finish(GError* error)
     {
         GErrorPtr err(error);
+        if (owner)
+            owner->dropPrompt(operation);  // nothing can ask through it any more
         if (done)
             done(err && !isCancelled(err.get()) ? errorMessage(err.get()) : QString());
     }
@@ -219,6 +222,15 @@ GMountOperation* Mounts::newOperation()
     g_signal_connect(op, "ask-question", G_CALLBACK(onAskQuestion), this);
     prompts_.emplace_back(token, G_MOUNT_OPERATION(g_object_ref(op)));
     return op;
+}
+
+void Mounts::dropPrompt(GMountOperation* op)
+{
+    const auto it = std::find_if(prompts_.begin(), prompts_.end(), [op](const auto& p) { return p.second == op; });
+    if (it == prompts_.end())
+        return;
+    g_object_unref(it->second);
+    prompts_.erase(it);
 }
 
 void Mounts::finishPrompt(quint64 token, GMountOperation** op)

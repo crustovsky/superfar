@@ -491,6 +491,10 @@ bool Pane::execute(keymap::Command command)
         Tab* tab = activeTab();
         if (!tab)
             return true;
+        if (tab->isArchive()) {
+            showMessage(tr("Archives are read-only here"));
+            return true;
+        }
         const auto items = tab->selectedLocations();
         if (items.empty())
             return true;
@@ -521,7 +525,10 @@ bool Pane::execute(keymap::Command command)
     }
     case Command::Properties: {
         Tab* tab = activeTab();
-        showProperties(tab ? tab->selectedLocations() : std::vector<core::Location>());
+        if (tab && tab->isArchive())
+            showMessage(tr("Archives are read-only here"));  // members are not files to stat or chmod
+        else
+            showProperties(tab ? tab->selectedLocations() : std::vector<core::Location>());
         return true;
     }
     case Command::Help:
@@ -541,6 +548,12 @@ bool Pane::execute(keymap::Command command)
         const core::Location file = tab->cursorLocation();
         if (!file.isValid())
             return true;
+        if (tab->cursorIsSpecial()) {
+            // Opening a FIFO waits for a writer that may never come, in
+            // a thread nothing gets back; a device is not for reading.
+            showMessage(tr("%1 is not a regular file").arg(file.displayName()));
+            return true;
+        }
         ensureViewer()->open(file);
         setOverlay(viewer_);
         viewer_->setFocus();

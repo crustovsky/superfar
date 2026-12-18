@@ -78,6 +78,7 @@ private Q_SLOTS:
     void filterSurvivesAReload();
     void totalsAreWalkedAnewWhenAsked();
     void cursorNameIsKeptAndSpent();
+    void aVisitIsOneThatGotThere();
     void marksUnderAFilter();
     void marksOnHiddenFilesStayCounted();
     void cursorRowSpansTheList();
@@ -433,6 +434,29 @@ void TabTest::totalsAreWalkedAnewWhenAsked()
         QTest::qWait(30);
     }
     QCOMPARE(changed.count(), 0);
+}
+
+void TabTest::aVisitIsOneThatGotThere()
+{
+    // navigated() feeds the Alt+F1 history. It came before the load, so
+    // a mistyped path was remembered and offered ever after (#174).
+    Tab tab(services_);
+    QSignalSpy visits(&tab, &Tab::navigated);
+    load(tab, [&] { tab.navigate(loc(root_)); });
+    QCOMPARE(visits.count(), 1);
+    QCOMPARE(visits.first().first().value<core::Location>(), loc(root_));
+
+    QSignalSpy status(&tab, &Tab::statusChanged);
+    tab.navigate(loc(root_ + "/no-such-folder"));
+    QTRY_VERIFY(status.count() > 0);
+    QTest::qWait(50);
+    QCOMPARE(visits.count(), 1);
+
+    // A reload is not a visit; the next real one counts again.
+    load(tab, [&] { tab.navigate(loc(root_ + "/sub")); });
+    QCOMPARE(visits.count(), 2);
+    load(tab, [&] { tab.reload(); });
+    QCOMPARE(visits.count(), 2);
 }
 
 void TabTest::cursorNameIsKeptAndSpent()

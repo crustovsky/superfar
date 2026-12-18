@@ -97,8 +97,7 @@ void Tab::navigate(const core::Location& dir)
     stashMarks();
     pendingMarks_.clear();
     load(dir);
-    if (location_.isValid())
-        Q_EMIT navigated(location_);
+    visiting_ = location_.isValid();  // told once it is there: a typed path may not exist
 }
 
 void Tab::reload()
@@ -392,6 +391,8 @@ void Tab::onFinished(quint64 generation)
     monitor_->watch(location_, listing_->stamp());
     if (benchReporter_)
         bench::mark("loaded");
+    if (std::exchange(visiting_, false))
+        Q_EMIT navigated(location_);
     Q_EMIT loaded();
 }
 
@@ -400,7 +401,10 @@ void Tab::onFailed(quint64 generation, const QString& error, core::ListFailure w
     if (generation != generation_)
         return;
     loading_ = false;
+    // Not a visit, wherever the tab ends up instead; an archive is one.
+    const bool visiting = std::exchange(visiting_, false);
     if (why == core::ListFailure::NotDirectory && core::isArchiveName(location_.basename())) {
+        visiting_ = visiting;
         enterArchive(location_);
         return;
     }
