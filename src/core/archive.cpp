@@ -274,10 +274,10 @@ void ArchiveLister::start(const Location& archive, quint64 generation, const QBy
     if (!password.isEmpty()) {
         const sevenzip::Args args = sevenzip::listArgs(path);
         const QByteArray line = password + '\n';
-        child_.run(args.argv(), [this, generation](const Child::Result& r) {
+        child_.run(args.argv(), [this, generation, path](const Child::Result& r) {
             if (!r.spawned) {
                 Q_EMIT failed(generation, r.missing ? sevenzip::notInstalled() : r.error);
-            } else if (sevenzip::wrongPassword(r.out + r.err)) {
+            } else if (!r.ok && sevenzip::wrongPassword(r.err, path)) {
                 Q_EMIT passwordNeeded(generation, true);
             } else if (!r.ok) {
                 Q_EMIT failed(generation, r.why("7z"));
@@ -290,12 +290,12 @@ void ArchiveLister::start(const Location& archive, quint64 generation, const QBy
         return;
     }
     const char* argv[] = {"bsdtar", "-tvf", path.constData(), nullptr};
-    child_.run(argv, [this, generation](const Child::Result& r) {
+    child_.run(argv, [this, generation, path](const Child::Result& r) {
         if (!r.spawned) {
             Q_EMIT failed(generation, r.missing ? notInstalled() : r.error);
             return;
         }
-        if (!r.ok && sevenzip::saysEncrypted(r.err)) {
+        if (!r.ok && sevenzip::listingEncrypted(r.err, path)) {
             Q_EMIT passwordNeeded(generation, false);
             return;
         }

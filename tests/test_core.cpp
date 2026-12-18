@@ -97,6 +97,7 @@ private Q_SLOTS:
     void renameRules();
     void compareTrees();
     void archiveListing();
+    void passwordQuestionIsTheToolsOwn();
     void sevenZipListing();
     void childInput();
     void pdfPages();
@@ -1487,6 +1488,66 @@ void CoreTest::childInput()
     // One that reads gets all of it.
     const char* reads[] = {"cat", nullptr};
     QCOMPARE(core::Child::runBlocking(reads, nullptr, &large).out, large);
+}
+
+void CoreTest::passwordQuestionIsTheToolsOwn()
+{
+    // Whether to ask for a password was read from text an archive can
+    // choose: its member names, its own name (#163).
+    using namespace core::sevenzip;
+    QVERIFY(wrongPassword("\nERROR: /t/names.7z : Cannot open encrypted archive. Wrong password?\n\n", "/t/names.7z"));
+    QVERIFY(wrongPassword("ERROR: /t/names.7z\nCannot open encrypted archive. Wrong password?\n", "/t/names.7z"));
+    QVERIFY(!wrongPassword("ERROR: /t/Wrong password? : Cannot open the file as archive\n", "/t/Wrong password?"));
+    QVERIFY(!wrongPassword("ERROR: /t/Wrong password?\nCannot open the file as archive\n", "/t/Wrong password?"));
+    QVERIFY(!wrongPassword("Path = Wrong password?\n", "/t/names.7z"));
+    QVERIFY(listingEncrypted("bsdtar: The archive header is encrypted, but currently not supported\n", "/t/a.7z"));
+    QVERIFY(!listingEncrypted("bsdtar: Error opening archive: Failed to open '/t/encrypted.zip'\n", "/t/encrypted.zip"));
+    QVERIFY(!listingEncrypted("encrypted, says a line that is not bsdtar's\n", "/t/a.zip"));
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    enum { Listed, Failed, Asked, AskedAgain };
+    auto list = [&](const QString& file, const QByteArray& password, int* members = nullptr) {
+        core::ArchiveLister lister;
+        int outcome = -1;
+        connect(&lister, &core::ArchiveLister::listed, [&](quint64, const std::vector<core::ArchiveEntry>& entries) {
+            if (members)
+                *members = static_cast<int>(entries.size());
+            outcome = Listed;
+        });
+        connect(&lister, &core::ArchiveLister::failed, [&] { outcome = Failed; });
+        connect(&lister, &core::ArchiveLister::passwordNeeded, [&](quint64, bool again) { outcome = again ? AskedAgain : Asked; });
+        lister.start(core::Location::fromPath(QFile::encodeName(file)), 1, password);
+        [&] { QTRY_VERIFY(outcome >= 0); }();
+        return outcome;
+    };
+
+    // A file that cannot be read is an error, whatever it is called.
+    const QString closed = tmp.path() + "/encrypted.zip";
+    touch(closed);
+    QVERIFY(QFile::setPermissions(closed, QFileDevice::Permissions()));
+    if (::geteuid() != 0)
+        QCOMPARE(list(closed, {}), int(Failed));
+
+    // Names encrypted, and one of them is 7z's message: the right
+    // password lists it, where it used to ask again for ever.
+    if (!installed())
+        QSKIP("7z not available");
+    QVERIFY(QDir(tmp.path()).mkpath("in"));
+    touch(tmp.path() + "/in/Wrong password?");
+    touch(tmp.path() + "/in/encrypted.txt");
+    const QString archive = tmp.path() + "/names.7z";
+    QProcess pack;
+    pack.setWorkingDirectory(tmp.path() + "/in");
+    pack.setStandardOutputFile(QProcess::nullDevice());
+    pack.start(QStringLiteral("7z"), {QStringLiteral("a"), QStringLiteral("-mhe=on"), QStringLiteral("-psecret"), archive, QStringLiteral(".")});
+    QVERIFY(pack.waitForFinished(20000));
+    QCOMPARE(pack.exitCode(), 0);
+    QCOMPARE(list(archive, {}), int(Asked));
+    QCOMPARE(list(archive, "wrong"), int(AskedAgain));
+    int members = 0;
+    QCOMPARE(list(archive, "secret", &members), int(Listed));
+    QCOMPARE(members, 2);
 }
 
 void CoreTest::archiveListing()

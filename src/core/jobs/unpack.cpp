@@ -233,22 +233,36 @@ void Unpack::sevenZipLine(const QByteArray& line)
             named(name);
         return;
     }
-    if (sevenzip::wrongPassword(line)) {
-        wrongPassword_ = true;
-        return;
-    }
+    // Only 7z's own reason says that the password is wrong: never a
+    // name, which the archive chooses and may read "Wrong password?".
     if (reasonFollows_) {
         reasonFollows_ = false;
-        complaint(line);
+        if (sevenzip::saysWrongPassword(line))
+            wrongPassword_ = true;
+        else
+            complaint(line);
         return;
     }
     if (!line.startsWith("ERROR: "))
         return;
     const QByteArray text = line.mid(7);
-    if (const auto colon = text.lastIndexOf(" : "); colon > 0)
-        failed(landed(text.mid(colon + 3)), text.left(colon));
-    else
+    // "reason : path": the first cut that leaves a member's path.
+    auto colon = text.indexOf(" : ");
+    for (auto at = colon; at > 0; at = text.indexOf(" : ", at + 1))
+        if (QByteArray path = text.mid(at + 3); job.isMember(path) || (path.endsWith('/') && job.isMember(path.chopped(1)))) {
+            colon = at;
+            break;
+        }
+    if (colon <= 0) {
         reasonFollows_ = true;
+        return;
+    }
+    const QByteArray path = text.mid(colon + 3);
+    const bool member = job.isMember(path) || (path.endsWith('/') && job.isMember(path.chopped(1)));
+    if (sevenzip::saysWrongPassword(member ? text.left(colon) : text))
+        wrongPassword_ = true;  // of a member, or "archive : Cannot open encrypted archive. Wrong password?"
+    else
+        failed(landed(path), text.left(colon));
 }
 
 // A path of 7z's below root_; empty for the folders above it.

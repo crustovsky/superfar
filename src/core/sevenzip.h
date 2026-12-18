@@ -31,10 +31,17 @@ Args extractArgs(const QByteArray& archive, const QByteArray& into, const std::v
 bool installed();
 QString notInstalled();
 
-// bsdtar's words for an archive or a member it cannot decrypt.
+// bsdtar's words for a member it cannot decrypt, in a reason of its own:
+// text that holds no name.
 bool saysEncrypted(const QByteArray& text);
-// 7z's words for a password that did not open it.
-bool wrongPassword(const QByteArray& text);
+// The same of what a listing wrote to stderr, where the archive's path
+// may be quoted: only bsdtar's own lines count, without that path.
+bool listingEncrypted(const QByteArray& err, const QByteArray& archive);
+// 7z's reason for a password that did not open it: text that holds no
+// name. wrongPassword reads what a listing wrote to stderr; its output
+// has the member names, which an archive chooses.
+bool saysWrongPassword(const QByteArray& reason);
+bool wrongPassword(const QByteArray& err, const QByteArray& archive);
 
 // Parses "7z l -slt -ba": one block of "Key = value" lines per member.
 std::vector<ArchiveEntry> parseListing(const QByteArray& output, ArchiveDropped* dropped = nullptr);

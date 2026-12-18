@@ -107,7 +107,7 @@ bool ExtractJob::scan(JobProgress& p)
     const char* argv[] = {"bsdtar", "-tvf", path.constData(), nullptr};
     Child::Result r = Child::runBlocking(argv, beginItem());
     std::vector<ArchiveEntry> entries;
-    if (r.spawned && !r.ok && sevenzip::saysEncrypted(r.err)) {
+    if (r.spawned && !r.ok && sevenzip::listingEncrypted(r.err, path)) {
         // The names are encrypted too, so the password comes first.
         sevenZip_ = true;
         if (!sevenzip::installed()) {
@@ -119,7 +119,7 @@ bool ExtractJob::scan(JobProgress& p)
                 return false;
             const QByteArray line = password_ + '\n';
             r = Child::runBlocking(sevenzip::listArgs(path).argv(), beginItem(), &line);
-            if (!sevenzip::wrongPassword(r.out + r.err))
+            if (r.ok || !sevenzip::wrongPassword(r.err, path))
                 break;
         }
         entries = sevenzip::parseListing(r.out);
